@@ -109,12 +109,22 @@ const EMPTY: StoreState = { tasks: [], readFailure: null, writeFailure: null };
 const MONDAY = '2026-11-16';
 
 describe('the named actions', () => {
-  it('has exactly the mutations this story can perform', () => {
-    // One action, because this story can do one thing. Completion (1.6),
-    // editing (1.5) and deletion (1.7) each add their own rather than widening
-    // this one into a generic `task/changed`.
-    const created: Action = { type: 'task/created', task: createTask('id-1', 'Pay rent') };
-    expect(created.type).toBe('task/created');
+  it('has exactly the mutations the app can perform', () => {
+    // Four, one per act the app can carry out: capture (1.2), a field edit
+    // (1.5) and the two halves of completion (1.6). Deletion (1.7) adds its
+    // own rather than any of these widening into a generic `task/changed`.
+    const actions: Action[] = [
+      { type: 'task/created', task: createTask('id-1', 'Pay rent') },
+      { type: 'task/field-edited', id: 'id-1', edit: { priority: 'high' } },
+      { type: 'task/completed', id: 'id-1', completedAt: MONDAY },
+      { type: 'task/un-completed', id: 'id-1' },
+    ];
+    expect(actions.map((action) => action.type)).toEqual([
+      'task/created',
+      'task/field-edited',
+      'task/completed',
+      'task/un-completed',
+    ]);
   });
 
   it('task/created puts the new Task at the head of the list', () => {
@@ -379,6 +389,156 @@ describe('task/field-edited', () => {
     // An edit that could not be stored still happened, exactly as a capture
     // that could not be stored still happened (AC 5 of Story 1.2).
     expect(next.tasks[0]?.priority).toBe('high');
+    expect(next.writeFailure).toBe('quota-exceeded');
+  });
+});
+
+describe('task/completed and task/un-completed', () => {
+  /**
+   * FR-5's whole promise, as two state transitions: one date field moves, and
+   * the act is reversible by its own inverse.
+   *
+   * **The date comes from the action**, never from inside the reducer. `core/`
+   * reads no clock (AD-1) and the store is not allowed one either: the provider
+   * already receives `today` from the Clock port, so the hook stamps it and the
+   * reducer merges it. Every assertion here therefore passes a literal, which
+   * is what makes it identical on any day, in any zone, on any machine
+   * (NFR-10).
+   */
+  const first = createTask('id-1', 'Submit assignment in IBE160');
+  const second = createTask('id-2', 'Pay rent');
+  const both: StoreState = { tasks: [first, second], readFailure: null, writeFailure: null };
+
+  /** The same Task with every other field set, so "only `completedAt`" has something to prove. */
+  const full: Task = {
+    ...first,
+    dueDate: '2026-11-20',
+    notes: 'Hand in the PDF, not the .docx',
+    tags: ['school', 'group'],
+    priority: 'high',
+    summary: 'Submit assignment in IBE160',
+  };
+
+  it('stamps the date the action carried, and moves nothing else', () => {
+    const next = reduce(both, { type: 'task/completed', id: 'id-1', completedAt: MONDAY });
+    expect(next.tasks[0]?.completedAt).toBe(MONDAY);
+    // Every other field of that Task, unchanged — field by field, not by
+    // spot-checking one of them.
+    expect(next.tasks[0]).toEqual({ ...first, completedAt: MONDAY });
+  });
+
+  it('stamps it on a Task with every other field set, and only it', () => {
+    const state: StoreState = { tasks: [full], readFailure: null, writeFailure: null };
+    const next = reduce(state, { type: 'task/completed', id: 'id-1', completedAt: MONDAY });
+    expect(next.tasks[0]).toEqual({ ...full, completedAt: MONDAY });
+  });
+
+  it('records a day and no time of day (AC 6)', () => {
+    const next = reduce(both, { type: 'task/completed', id: 'id-1', completedAt: MONDAY });
+    // A `LocalDate` and nothing more: no hours, no zone, no instant. AD-2's
+    // accepted consequence, asserted rather than assumed — the field is typed
+    // `LocalDate`, and this is the check that the value written through it is
+    // the whole of what the document carries.
+    expect(next.tasks[0]?.completedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('writes no completed boolean and no archived flag (AC 2, AD-7)', () => {
+    const next = reduce(both, { type: 'task/completed', id: 'id-1', completedAt: MONDAY });
+    // Completion is one date and nothing else. A stored flag would be a second
+    // source of truth free to disagree with the date it came from, which is why
+    // `isCompleted` and `isArchived` derive both answers on every render.
+    const keys = Object.keys(next.tasks[0] ?? {});
+    expect(keys).toEqual(Object.keys(first));
+    expect(keys).not.toContain('completed');
+    expect(keys).not.toContain('archived');
+  });
+
+  it('clears the date when the Task is un-completed, and restores nothing else', () => {
+    const completed = reduce(both, { type: 'task/completed', id: 'id-1', completedAt: MONDAY });
+    const undone = reduce(completed, { type: 'task/un-completed', id: 'id-1' });
+    // Back to the Task exactly as it was: `null` is where every Task starts,
+    // so un-completing has nothing else to put back (AC 3).
+    expect(undone.tasks[0]).toEqual(first);
+    expect(undone.tasks[0]?.completedAt).toBeNull();
+  });
+
+  it('un-completes a Task that was never completed, without inventing a change', () => {
+    const next = reduce(both, { type: 'task/un-completed', id: 'id-1' });
+    // Already `null`: the array is new and the bytes are not, which is the
+    // honest price of not comparing field values in the reducer. What matters
+    // is that the Task itself is untouched.
+    expect(next.tasks[0]).toEqual(first);
+  });
+
+  it('leaves every other Task identical, by reference', () => {
+    const next = reduce(both, { type: 'task/completed', id: 'id-1', completedAt: MONDAY });
+    // Not merely equal: the same object. Ticking one record must not re-render
+    // the other fourteen.
+    expect(next.tasks[1]).toBe(second);
+    expect(reduce(next, { type: 'task/un-completed', id: 'id-1' }).tasks[1]).toBe(second);
+  });
+
+  it('keeps the order, because completing is not capturing', () => {
+    const next = reduce(both, { type: 'task/completed', id: 'id-2', completedAt: MONDAY });
+    // Newest-first is a capture order, not a modified order: a completed Task
+    // keeps its place in the list, struck through (AC 4).
+    expect(next.tasks.map((task) => task.id)).toEqual(['id-1', 'id-2']);
+  });
+
+  it('is a no-op for an id no Task carries, down to the state object', () => {
+    // A record outliving its Task. Returning the identical state is what stops
+    // the persisting wrapper writing a document that did not move.
+    expect(reduce(both, { type: 'task/completed', id: 'missing', completedAt: MONDAY })).toBe(both);
+    expect(reduce(both, { type: 'task/un-completed', id: 'missing' })).toBe(both);
+  });
+
+  it('persists through the reducer, like every other mutation', () => {
+    const storage = recordingStorage([first, second]);
+    const reducer = createPersistingReducer(storage);
+    const completed = reducer(both, { type: 'task/completed', id: 'id-2', completedAt: MONDAY });
+
+    expect(storage.writes).toHaveLength(1);
+    expect(storage.writes[0]?.[1]?.completedAt).toBe(MONDAY);
+    expect(completed.writeFailure).toBeNull();
+
+    // And so does taking it back: AD-6's single writer covers both halves, and
+    // no component is ever in a position to write storage itself.
+    reducer(completed, { type: 'task/un-completed', id: 'id-2' });
+    expect(storage.writes).toHaveLength(2);
+    expect(storage.writes[1]?.[1]?.completedAt).toBeNull();
+  });
+
+  it('writes the same bytes twice for one action, which is what StrictMode needs', () => {
+    // The reason the date rides in the action rather than being read inside the
+    // reducer. React invokes reducers more than once per action in development
+    // under StrictMode, and may replay a queued action when a render is
+    // interrupted — a `Date.now()` in the reducer would make the second
+    // invocation write a different document, in development only, where no gate
+    // runs.
+    const storage = recordingStorage([first, second]);
+    const reducer = createPersistingReducer(storage);
+    const action: Action = { type: 'task/completed', id: 'id-1', completedAt: MONDAY };
+
+    const once = reducer(both, action);
+    const twice = reducer(both, action);
+
+    expect(storage.writes).toHaveLength(2);
+    expect(storage.writes[0]).toEqual(storage.writes[1]);
+    expect(JSON.stringify(once)).toBe(JSON.stringify(twice));
+  });
+
+  it('keeps the completion in state when the write is refused', () => {
+    const storage = recordingStorage([first]);
+    const reducer = createPersistingReducer(storage);
+    storage.failWrite = 'quota-exceeded';
+    const next = reducer(
+      { tasks: [first], readFailure: null, writeFailure: null },
+      { type: 'task/completed', id: 'id-1', completedAt: MONDAY },
+    );
+    // A completion that could not be stored still happened, exactly as a
+    // capture that could not be stored still happened. The app stays usable in
+    // memory for the session, and only Settings ever says otherwise (AD-6).
+    expect(next.tasks[0]?.completedAt).toBe(MONDAY);
     expect(next.writeFailure).toBe('quota-exceeded');
   });
 });

@@ -111,6 +111,21 @@ export const labels = {
    * the mark and the word are two renderings of one state, as everywhere else.
    */
   record: {
+    /**
+     * The checkbox's accessible name — the record's second control (Story 1.6).
+     *
+     * One word, and the state's own word: the control *is* the completed state,
+     * so `checked` carries whether and this carries what. Not “Complete task”:
+     * a checkbox is announced with its state either way, and an imperative name
+     * reads as the wrong thing the moment the box is ticked and the only act
+     * left is un-completing it.
+     *
+     * Sentence case, not the apparatus uppercase the record is otherwise set
+     * in. It is never displayed — the drawn box and its tick are what is seen —
+     * and some screen readers spell all-caps out letter by letter, the same
+     * split `noDueDateSpoken` already uses.
+     */
+    completed: 'Completed',
     /** No Tag is a valid outcome, not a failure (UX-DR21). `d1` says it this way. */
     noTag: 'NO TAG',
     /**
@@ -134,8 +149,9 @@ export const labels = {
      * letter. The same split `priority` already uses, where the data is
      * lowercase and the casing belongs to the type style.
      *
-     * The wording is Story 1.2's own, restored. It is not a label on a control
-     * — nothing in the record is focusable (UX-DR6, AD-17).
+     * The wording is Story 1.2's own, restored. It is not a label on a control:
+     * the record's two focusable elements are the row-sized open overlay and
+     * the checkbox, and the pill is neither and sits inside neither (AD-17).
      */
     noDueDateSpoken: 'No due date',
     /**

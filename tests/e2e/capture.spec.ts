@@ -717,16 +717,20 @@ test.describe('the record', () => {
       await expect(dated, token).not.toHaveCSS('background-color', ink);
     }
 
-    // The pill is a `span`, not a control. The record has exactly one
-    // focusable element — the sentence link — and the pill is not inside it, so
-    // a date is still read as a date rather than as part of a link's name
-    // (AD-17). Two records are seeded, hence two links and no more.
+    // The pill is a `span`, not a control. The record's two focusable elements
+    // are the row-sized open overlay and the completion checkbox, and the pill
+    // is neither and sits inside neither — so a date is still read as a date
+    // rather than as part of a link's name (AD-17). Two records are seeded,
+    // hence two of each and no more.
     await expect(records.locator('a')).toHaveCount(2);
     await expect(records.locator('a[data-slot="open"]')).toHaveCount(2);
-    await expect(records.locator('[data-slot="due-pill"] a, [data-slot="due-pill"] button')).toHaveCount(
-      0,
-    );
-    await expect(records.locator('input, button, [tabindex]')).toHaveCount(0);
+    await expect(records.locator('input[type="checkbox"]')).toHaveCount(2);
+    await expect(
+      records.locator('[data-slot="due-pill"] a, [data-slot="due-pill"] button, [data-slot="due-pill"] input'),
+    ).toHaveCount(0);
+    // And nothing else is focusable anywhere in either record: no button, and
+    // no `tabindex` standing in for a control that should have been native.
+    await expect(records.locator('button, [tabindex]')).toHaveCount(0);
     expect(
       await accessibilityViolations(page),
       'axe-core is evidence, never a conformance claim',
@@ -793,17 +797,17 @@ test.describe('the record', () => {
     expect(document.tasks[0]?.dueDate).toBeNull();
   });
 
-  test('renders exactly one real control, and no dead ones', async ({ page }) => {
+  test('renders exactly two real controls, and no dead ones', async ({ page }) => {
     await page.goto('/');
     await capture(page, SENTENCE);
     await expect(page.locator('[data-record]')).toHaveCount(1);
 
     const record = page.locator('[data-record]');
 
-    // The one action the record has: the row opens Task detail (AC 2). It is a
-    // native anchor with a real `href`, not a `div` with a click handler —
-    // AD-17's rule, and what makes it work with a keyboard, a middle click and
-    // the browser's own Back.
+    // The first of the record's two actions: the row opens Task detail (Story
+    // 1.4 AC 2). It is a native anchor with a real `href`, not a `div` with a
+    // click handler — AD-17's rule, and what makes it work with a keyboard, a
+    // middle click and the browser's own Back.
     const open = record.locator('[data-slot="open"]');
     await expect(open).toHaveCount(1);
     expect(await open.evaluate((node) => node.tagName)).toBe('A');
@@ -819,14 +823,28 @@ test.describe('the record', () => {
       'sentence',
     );
 
-    // And nothing else. The checkbox is still a drawn glyph: AD-17 asks for
-    // native focusable controls, and a dead checkbox is worse than a drawn one
-    // — it is announced, tabbed to, and lies about being operable. Completion
-    // is Story 1.6's, and this is the assertion that it has not been
-    // half-built here.
-    await expect(record.locator('input, button, [role="checkbox"], [role="button"]')).toHaveCount(0);
-    await expect(record.locator('[tabindex]')).toHaveCount(0);
+    // The second: the checkbox completes the Task (Story 1.6 AC 1). A real
+    // `input type="checkbox"` and not an ARIA impersonation of one — AD-17 asks
+    // for native focusable controls, and the glyph stayed drawn and dead for
+    // four stories precisely so that this would be a control the day it could
+    // actually do something.
+    const checkbox = record.locator('[data-slot="complete"]');
+    await expect(checkbox).toHaveCount(1);
+    expect(await checkbox.evaluate((node) => node.tagName)).toBe('INPUT');
+    await expect(checkbox).toHaveAttribute('type', 'checkbox');
+    await expect(checkbox).toHaveAccessibleName(labels.record.completed);
+
+    // It is **outside** the overlay, not inside it: a control nested in a link
+    // is invalid HTML, and the overlay would swallow the tap meant for the box.
+    await expect(record.locator('a input, a [data-slot="complete"]')).toHaveCount(0);
+
+    // And nothing else, in either direction. No second anchor, no `button`
+    // standing in for the checkbox, no `role` impersonating a native control,
+    // and no `tabindex` making something focusable that is not a control.
     await expect(record.locator('a')).toHaveCount(1);
+    await expect(record.locator('input')).toHaveCount(1);
+    await expect(record.locator('button, [role="checkbox"], [role="button"]')).toHaveCount(0);
+    await expect(record.locator('[tabindex]')).toHaveCount(0);
 
     // The target is the whole row, not the width of the text (SC 2.5.8,
     // EXPERIENCE.md, AD-17) — and `axe-core` measures the element's own box, so

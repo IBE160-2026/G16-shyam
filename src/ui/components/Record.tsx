@@ -1,5 +1,7 @@
 import { formatRoute } from '../../app/router';
+import { useCompleteTask, useUnCompleteTask } from '../../app/store';
 import { formatHeaderDate, type LocalDate } from '../../core/localdate';
+import { isCompleted } from '../../core/selectors';
 import type { Task } from '../../core/task';
 import { labels } from '../labels';
 import { PriorityLadder } from './PriorityLadder';
@@ -9,12 +11,15 @@ import { PriorityLadder } from './PriorityLadder';
  * tag patch · priority ladder with its word · due pill, and the start triangle
  * slot at the right edge.
  *
- * **The sentence acts; the checkbox still does not.** Tapping the sentence
- * opens Task detail — the record's first action, and the whole of it. Story 1.6
- * owns "tap the checkbox completes in place", so the checkbox stays the drawn
- * glyph it was: AD-17 asks for native focusable controls, and a native
- * `input type="checkbox"` that does nothing is worse than a drawn one — it is
- * announced, tabbed to, and lies about being operable.
+ * **Both of the record's parts now act.** Tapping the sentence opens Task
+ * detail (Story 1.4); ticking the checkbox completes the Task in place and
+ * unticking it takes that back (Story 1.6). The glyph was drawn and dead for
+ * four stories on a stated condition — AD-17 asks for native focusable
+ * controls, and a native `input type="checkbox"` that does nothing is worse
+ * than a drawn one, because it is announced, tabbed to, and lies about being
+ * operable. It is a real `input` now that there is something for it to do.
+ * Nothing in the reasoning below had to be reversed to get there, only
+ * completed.
  *
  * **The link covers the row from inside it, rather than being the row.**
  * EXPERIENCE.md makes the full 46 px row the pointer target, which is what
@@ -22,9 +27,8 @@ import { PriorityLadder } from './PriorityLadder';
  * moment a control exists. Three shapes could deliver that, and two of them are
  * wrong here:
  *
- * - Wrapping the whole record in an anchor would put Story 1.6's checkbox
- *   *inside* a link — invalid HTML, and exactly the split this story must not
- *   foreclose.
+ * - Wrapping the whole record in an anchor would put the checkbox *inside* a
+ *   link — invalid HTML, and exactly the split Story 1.4 refused to foreclose.
  * - Putting the anchor around the sentence and stretching a pseudo-element over
  *   the row would be clickable everywhere but would still *measure* 13 px:
  *   `axe-core` reads an element's own client rects, and a pseudo-element does
@@ -36,7 +40,8 @@ import { PriorityLadder } from './PriorityLadder';
  * through `aria-labelledby`. The target is the full 46 px, the name is exactly
  * the user's own words, the checkbox is not inside it, and neither is the due
  * pill — so a date is still read as a date and not as part of a link's name.
- * Story 1.6 raises the checkbox above this overlay; nothing here has to move.
+ * The checkbox sits above this overlay and outside it, which is what keeps the
+ * overlay from swallowing a tap meant for the box.
  *
  * The row's height is unchanged at 46 px: the overlay is out of flow, and the
  * focus ring is an `outline`, which paints outside the box without resizing it.
@@ -48,14 +53,81 @@ import { PriorityLadder } from './PriorityLadder';
  * nothing on this surface is purple.
  */
 
-/** The 12 px checkbox, as drawn: `surface` white, one hairline of apparatus ink. */
-function CheckboxGlyph() {
+/**
+ * The 12 px checkbox UX-DR6 draws, with a 24 px target over it (FR-5, AD-17).
+ *
+ * **The drawing and the control are two elements, deliberately.** AD-17
+ * measures a control's own box and denies the spacing exception to rows stacked
+ * against each other, so the `input` itself has to be at least 24x24 — while
+ * UX-DR6 draws a 12 px box inside a 46 px pitch. So the 12 px box stays in flow
+ * at the size it is drawn, and the `input` is positioned over it with
+ * `appearance-none`: it draws nothing, receives the pointer, and carries the
+ * state. The visible box and its tick are `aria-hidden`, driven by the same
+ * `completedAt` the input reflects, which is how the tick stays a
+ * token-coloured mark instead of a hex-literal background image the hex scanner
+ * could not see.
+ *
+ * **The 24 px box is anchored inside the row, not centred on the glyph.**
+ * Centring it would hang 6 px into the record above and let one row's checkbox
+ * cover its neighbour's open overlay. Anchored, it spans the row's own top
+ * 24 px and stops 4 px short of the sentence, so it never covers a word and
+ * never reaches a neighbour. It leans 6 px into the page gutter, which is
+ * 14 px wide and has nothing in it.
+ *
+ * It is the last child so it paints above the drawn box: the focus ring is an
+ * `outline` on the input, and an opaque 12 px box over it would clip the ring.
+ */
+function CompletionCheckbox({ task }: { task: Task }) {
+  const completeTask = useCompleteTask();
+  const unCompleteTask = useUnCompleteTask();
+  // The predicate that owns the question, not `task.completedAt !== null`
+  // spelled a second time here (AD-9): "completed" means one thing in this
+  // product, and `core/selectors.ts` is where it means it.
+  const completed = isCompleted(task);
+
   return (
     <span
       data-slot="checkbox"
-      aria-hidden="true"
-      className="mt-[1px] h-[12px] w-[12px] shrink-0 border border-ink-secondary bg-surface"
-    />
+      data-checked={String(completed)}
+      className="relative mt-[1px] h-[12px] w-[12px] shrink-0 border border-ink-secondary bg-surface"
+    >
+      {completed ? (
+        // The tick `d6-archive.svg` draws: `ink`, square cap, inside the 12 px
+        // box. Offset by the border's 1 px so the path's coordinate space is
+        // the drawn box and not the 10 px of padding inside it.
+        <svg
+          data-slot="checkbox-tick"
+          aria-hidden="true"
+          viewBox="0 0 12 12"
+          className="absolute left-[-1px] top-[-1px] h-[12px] w-[12px] text-ink"
+        >
+          <path
+            d="M2.6 6 l2.64 2.88 l5.28 -5.76"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="square"
+          />
+        </svg>
+      ) : null}
+
+      <input
+        data-slot="complete"
+        type="checkbox"
+        // Controlled, both halves. React warns on a `checked` without an
+        // `onChange`, and console silence is asserted on the built artifact —
+        // so the warning would fail the gate rather than merely be ignored.
+        checked={completed}
+        // The event's own `checked`, not `!completed`: the input reports what it
+        // became, which is the one reading that cannot be a render behind.
+        onChange={(event) => {
+          if (event.target.checked) completeTask(task.id);
+          else unCompleteTask(task.id);
+        }}
+        aria-label={labels.record.completed}
+        className="absolute left-[-7px] top-[-4px] h-[24px] w-[24px] cursor-pointer appearance-none outline-offset-[-2px] outline-ink focus-visible:outline-2"
+      />
+    </span>
   );
 }
 
@@ -137,6 +209,15 @@ export function Record({ task }: RecordProps) {
   // the attribute free of the characters a CSS id selector would have to escape.
   const sentenceId = `sentence-${encodeURIComponent(task.id)}`;
 
+  // A completed record keeps its place in the list for the whole retention
+  // window (AC 4), so Epic 1 has to draw a state no approved Today frame does.
+  // `d6-archive.svg` is the one frame that draws a completed record, and UX-DR2
+  // has Archive reuse this component — so its treatment is the treatment,
+  // decided 2026-11-28: the tick, **and** the sentence at secondary strength
+  // with a line through it. Two renderings of one state, never the ink alone
+  // (UX-DR20), and the tick is the first of them.
+  const completed = isCompleted(task);
+
   return (
     <li
       data-record={task.id}
@@ -162,7 +243,7 @@ export function Record({ task }: RecordProps) {
         className="absolute inset-0 outline-offset-[-2px] outline-ink focus-visible:outline-2"
       />
 
-      <CheckboxGlyph />
+      <CompletionCheckbox task={task} />
 
       <div className="flex min-w-0 flex-1 flex-col gap-[4px]">
         {/*
@@ -177,7 +258,10 @@ export function Record({ task }: RecordProps) {
         <p
           id={sentenceId}
           data-slot="sentence"
-          className="truncate font-family-body font-body text-body leading-[13px] text-ink"
+          data-completed={String(completed)}
+          className={`truncate font-family-body font-body text-body leading-[13px] ${
+            completed ? 'text-ink-secondary line-through' : 'text-ink'
+          }`}
         >
           {task.text}
         </p>

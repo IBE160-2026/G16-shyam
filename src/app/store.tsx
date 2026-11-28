@@ -78,13 +78,63 @@ export type FieldEdit = { [K in EditableField]: Pick<Task, K> }[EditableField];
 /**
  * Every mutation, named.
  *
- * Two actions now. Completion (1.6) and deletion (1.7) each add their own
- * rather than widening either of these into a generic `task/changed` that would
- * make the reducer's history unreadable.
+ * Four actions now. Completion is **two** of them rather than one carrying a
+ * nullable date, and deletion (1.7) will add its own, rather than any of them
+ * widening into a generic `task/changed` that would make the reducer's history
+ * unreadable. Completing and un-completing are different acts with different
+ * meanings — one finishes a Task, the other takes it back — and a reducer whose
+ * log says `task/completed` is a log you can read.
  */
 export type Action =
   | { readonly type: 'task/created'; readonly task: Task }
-  | { readonly type: 'task/field-edited'; readonly id: string; readonly edit: FieldEdit };
+  | { readonly type: 'task/field-edited'; readonly id: string; readonly edit: FieldEdit }
+  /**
+   * The completion date rides **in the action** (AD-1, AD-2).
+   *
+   * The reducer reads no clock and neither does this file: the provider already
+   * receives `today` from the Clock port, so the hook stamps it and the reducer
+   * merely merges it. That is also what keeps the reducer idempotent under
+   * `StrictMode` — two invocations of one action write identical bytes, which a
+   * `Date.now()` inside the reducer would not.
+   */
+  | { readonly type: 'task/completed'; readonly id: string; readonly completedAt: LocalDate }
+  | { readonly type: 'task/un-completed'; readonly id: string };
+
+/**
+ * One patch merged into one Task, by id — what every mutation but creation is.
+ *
+ * The patch is merged into the Task **as it is now**, not into a copy the
+ * surface captured when it rendered. That is the whole of Story 1.5's "that
+ * field changes alone", and it is equally the whole of this story's "only
+ * `completedAt` moves": a component that sent back a whole `Task` would also
+ * send back the other seven fields as they were before, undoing anything that
+ * changed in between (AD-6).
+ *
+ * An action naming no Task — a surface outliving its Task — changes nothing,
+ * and returning the **identical state object** is what keeps the persisting
+ * wrapper from writing a document that did not move. The same holds for a patch
+ * whose value is already the stored one: the array is new but the bytes are
+ * not, which costs one `JSON.stringify` and is the honest price of not
+ * comparing field values here.
+ *
+ * Order is untouched: newest-first is a capture order, not a modified order, so
+ * neither editing a Task nor completing one moves its record.
+ *
+ * `Partial<Task>` admits `id`, which no caller passes and the two editable
+ * entry points cannot: `FieldEdit` excludes it by construction and the two
+ * completion actions spell `completedAt` literally. The looseness is contained
+ * because this function is module-private and has exactly three call sites.
+ */
+function mergeOneTask(state: StoreState, id: string, patch: Partial<Task>): StoreState {
+  let changed = false;
+  const tasks = state.tasks.map((task) => {
+    if (task.id !== id) return task;
+    changed = true;
+    return { ...task, ...patch };
+  });
+  if (!changed) return state;
+  return { ...state, tasks };
+}
 
 /**
  * The pure reducer: state in, state out, no storage.
@@ -100,33 +150,23 @@ export function reduce(state: StoreState, action: Action): StoreState {
       // for, and at 360 px it is the difference between seeing it and scrolling
       // for it. Band ordering arrives with the bands in Epic 3.
       return { ...state, tasks: [action.task, ...state.tasks] };
-    case 'task/field-edited': {
-      // The patch is merged into the Task **as it is now**, not into a copy the
-      // surface captured when it rendered. That is the whole of AC 1's "that
-      // field changes alone": a component that sent back a whole `Task` would
-      // also send back the five fields as they were before, undoing anything
-      // that changed in between (AD-6).
-      let changed = false;
-      const tasks = state.tasks.map((task) => {
-        if (task.id !== action.id) return task;
-        changed = true;
-        return { ...task, ...action.edit };
-      });
-      // An edit naming no Task — a surface outliving its Task — changes
-      // nothing, and returning the identical array is what keeps the persisting
-      // wrapper from writing a document that did not move. The same holds for
-      // an edit whose value is already the stored one: the array is new but the
-      // bytes are not, which costs one `JSON.stringify` and is the honest price
-      // of not comparing field values here.
-      if (!changed) return state;
-      // Order is untouched: newest-first is a capture order, not a modified
-      // order, so editing a Task does not move its record.
-      return { ...state, tasks };
-    }
+    case 'task/field-edited':
+      // One field, by name — never a whole `Task` sent back by a surface.
+      return mergeOneTask(state, action.id, action.edit);
+    case 'task/completed':
+      // Completing stamps the date the action carried and touches nothing else:
+      // no `completed` boolean, no `archived` flag, no other field of the Task
+      // (AC 2, AD-7). Archive is derived from this one date on every render.
+      return mergeOneTask(state, action.id, { completedAt: action.completedAt });
+    case 'task/un-completed':
+      // And un-completing clears it, which is the whole of the recovery: there
+      // is nothing else to put back, because nothing else ever moved (AC 3).
+      return mergeOneTask(state, action.id, { completedAt: null });
     default:
-      // Unreachable while the union has one member, and the thing that keeps it
-      // unreachable when it has five: an action this reducer does not know is a
-      // no-op, never a dropped-through `undefined`.
+      // Unreachable while every member of the union has a case above, and the
+      // thing that keeps it unreachable when deletion makes that five: an
+      // action this reducer does not know is a no-op, never a dropped-through
+      // `undefined`.
       return state;
   }
 }
@@ -213,6 +253,10 @@ interface StoreValue {
   readonly createTaskFromText: (text: string) => Task | null;
   /** Writes one field of one Task, by id (FR-3). */
   readonly editTaskField: (id: string, edit: FieldEdit) => void;
+  /** Completes one Task, by id, stamping the app's reference date (FR-5). */
+  readonly completeTask: (id: string) => void;
+  /** Un-completes one Task, by id, clearing `completedAt` (FR-5). */
+  readonly unCompleteTask: (id: string) => void;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
@@ -254,9 +298,27 @@ export function StoreProvider({ storage, ids, today, children }: StoreProviderPr
     dispatch({ type: 'task/field-edited', id, edit });
   }, []);
 
+  // `today` is a dependency here and nowhere else in this file: completing is
+  // the one act that records a date the user did not type. It is the reference
+  // date the rest of the app is computed against — the same value Today prints
+  // and Archive measures retention from — so a Task completed on screen and the
+  // list it is filtered into cannot disagree about what day it is (AD-2).
+  const completeTask = useCallback(
+    (id: string): void => {
+      dispatch({ type: 'task/completed', id, completedAt: today });
+    },
+    [today],
+  );
+
+  // No date, because there is none to write: the field goes back to `null`,
+  // which is what every Task starts at (AC 3).
+  const unCompleteTask = useCallback((id: string): void => {
+    dispatch({ type: 'task/un-completed', id });
+  }, []);
+
   const value = useMemo<StoreValue>(
-    () => ({ state, createTaskFromText, editTaskField }),
-    [state, createTaskFromText, editTaskField],
+    () => ({ state, createTaskFromText, editTaskField, completeTask, unCompleteTask }),
+    [state, createTaskFromText, editTaskField, completeTask, unCompleteTask],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
@@ -293,4 +355,27 @@ export function useCreateTask(): (text: string) => Task | null {
  */
 export function useEditTaskField(): (id: string, edit: FieldEdit) => void {
   return useStore().editTaskField;
+}
+
+/**
+ * Completes one Task (FR-5, AC 1).
+ *
+ * The id alone: the date is the provider's `today`, not a value the surface
+ * supplies, so no component is in a position to stamp a completion with a date
+ * of its own — which is the same reason `core/` takes `today` as an argument
+ * rather than reading one (AD-1, AD-2).
+ */
+export function useCompleteTask(): (id: string) => void {
+  return useStore().completeTask;
+}
+
+/**
+ * Un-completes one Task (FR-5, AC 3).
+ *
+ * Separate from `useCompleteTask` rather than a toggle taking a boolean: a
+ * toggle reads the current state at the call site, which is one render behind
+ * by the time it dispatches, and the two acts are not the same act.
+ */
+export function useUnCompleteTask(): (id: string) => void {
+  return useStore().unCompleteTask;
 }

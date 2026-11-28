@@ -2,7 +2,7 @@
 title: 'Story 1.6 — Complete and un-complete a Task'
 type: 'feature'
 created: '2026-11-28'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 review_loop_iteration: 0
 context: ['{project-root}/.docs/implementation-artifacts/epic-1-context.md']
@@ -167,21 +167,21 @@ called on Today. Console silence is asserted on the built artifact, so the check
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/app/store.tsx` -- two named actions (complete, carrying the id and the reference date;
+- [x] `src/app/store.tsx` -- two named actions (complete, carrying the id and the reference date;
       un-complete, carrying the id), their reducer cases, and the dispatching hook that reads the
       provider's `today`; keep the file free of `async`/`Promise`/timers -- AC 1, AC 2, AC 3, AC 6,
       AD-6
-- [ ] `src/ui/labels.ts` -- the checkbox's accessible name, in the existing `record` idiom -- AD-9
-- [ ] `src/ui/components/Record.tsx` -- the glyph becomes a native checkbox at a >= 24 px target,
+- [x] `src/ui/labels.ts` -- the checkbox's accessible name, in the existing `record` idiom -- AD-9
+- [x] `src/ui/components/Record.tsx` -- the glyph becomes a native checkbox at a >= 24 px target,
       above and outside the open overlay, reflecting and toggling `completedAt`; the completed
       sentence struck through in `ink-secondary`; the doc comment brought up to date -- AC 1, AC 3,
       AD-17
-- [ ] `tests/unit/store.test.ts` -- both actions: `completedAt` moves and nothing else does, on the
+- [x] `tests/unit/store.test.ts` -- both actions: `completedAt` moves and nothing else does, on the
       one Task named; the date comes from the action; identical state for an unknown id; the write
       goes through the reducer -- AC 1, AC 2, AC 3, NFR-10
-- [ ] `tests/e2e/capture.spec.ts` -- re-point the two dead-checkbox assertions at the live control,
+- [x] `tests/e2e/capture.spec.ts` -- re-point the two dead-checkbox assertions at the live control,
       keeping what they really guard (the pill is not a control; the overlay is not nested) -- AD-17
-- [ ] `tests/e2e/completion.spec.ts` -- every matrix row at both widths, including reload survival,
+- [x] `tests/e2e/completion.spec.ts` -- every matrix row at both widths, including reload survival,
       keyboard toggling, the untouched neighbours, order, the `COMPLETED` row, no network,
       `expectTargetFloor` and `axe-core` clean -- AC 1, AC 2, AC 3, AC 4
 
@@ -189,9 +189,86 @@ called on Today. Console silence is asserted on the built artifact, so the check
 
 ## Implementation Notes
 
+**Three reducer cases became one merge.** `task/field-edited` already did exactly
+what both completion actions needed — merge a patch into the Task *as it is now*,
+by id, and return the identical state object for an id no Task carries. Rather
+than write that loop a second and a third time, it is now a module-private
+`mergeOneTask(state, id, patch)` in `src/app/store.tsx`, and the three cases are
+one line each. The reasoning that was inside the old case moved to the helper's
+doc comment, unchanged; the helper takes `Partial<Task>`, which admits `id`, and
+the comment says why that looseness is contained (three call sites, none of which
+can pass one — `FieldEdit` excludes it by construction and the completion actions
+spell `completedAt` literally).
+
+**Two actions, not one with a nullable date.** `task/completed` carries the id and
+the reference date; `task/un-completed` carries the id alone, because there is no
+date to write. Completing and un-completing are different acts, and a reducer log
+that says which one happened is a log you can read.
+
+**The checkbox is two elements.** `[data-slot="checkbox"]` is still the 12x12
+drawn box UX-DR6 specifies, with the border and the `surface` fill it always had
+— the Story 1.2 anatomy assertion in `capture.spec.ts` measures it and still
+passes untouched. Inside it: the `aria-hidden` tick as an inline `<svg>` on
+`d6`'s path (`currentColor` off `text-ink`, so the hex scanner has nothing to
+find), and the `input` itself, `appearance-none`, 24x24, positioned
+`left-[-7px] top-[-4px]` from the box's padding origin. That lands it at the
+row's own top 24 px, spanning -6..18 px horizontally: 6 px into the 14 px page
+gutter, which is empty, and stopping 4 px short of the sentence, which starts at
+22 px. So it covers no word, reaches no neighbouring row, and leaves the open
+overlay reachable everywhere else. The input is the **last** child so it paints
+above the opaque box — otherwise the 12 px box would clip its focus ring.
+
+**The sentence's strike is two classes and a `data-completed` hook**, swapped for
+`text-ink`: `text-ink-secondary line-through`, as `d6-archive.svg` draws it. The
+hook is what the e2e spec reads, so the assertion does not depend on a class
+name.
+
+**The e2e spec asserts self-consistency rather than a date.** The built artifact
+reads the real clock, so the stored `completedAt` is read back out of storage and
+then checked three ways: it matches `^\d{4}-\d{2}-\d{2}$` (AC 6), Today's
+`REFERENCE DATE` line is `formatFullDate` of that same value, and Task detail's
+`COMPLETED` row renders it in prose with `datetime` equal to it. No test computes
+today (NFR-10). The reload rows capture their Task rather than seeding it, because
+`seed`'s init script re-runs on navigation and would restore the seeded bytes.
+
+**Keyboard focus is reached by pressing Tab, not by `focus()`.** `:focus-visible`
+is what paints the ring, so the spec focuses the capture field and then presses
+Tab until the box is the active element — which also proves it is in the tab
+order. `Space` toggles; `Enter` does nothing and does not navigate, which is the
+mechanical proof that the input is outside the row overlay rather than nested in
+it.
+
+**Two stale claims in prose were corrected rather than left standing:**
+`labels.record.noDueDateSpoken`'s comment said "nothing in the record is
+focusable", and `tests/unit/store.test.ts`'s first case said the store has "one
+action, because this story can do one thing". Both now name the four actions and
+the record's two controls.
+
 ## Spec Change Log
 
 ## Review Triage Log
+
+**Focused self-review, 2026-11-28 (no subagent).** The full diff read against the spec, plus four
+claims probed rather than assumed. Two findings, both fixed in this story; one routed out.
+
+- **Fixed — stale reducer comment.** `reduce`'s `default` branch said the union "has one member"
+  and would have "five". It has four. The comment is the thing that explains why an unreachable
+  branch exists, so it now states the invariant (every member has a case) rather than a count.
+- **Fixed — `deferred-work.md` entry targeting 1.6.** "The 46 px record row carries two actions but
+  has no defined split into two pointer targets of at least 24 px" is the finding this story
+  existed to settle. Marked `RESOLVED 2026-11-28` with a `resolution:` line, following the
+  precedent set twice on 2026-11-26: no document change was needed, because AD-17 and UX-DR6 are
+  satisfiable together once the target is layered over the glyph instead of sized to it.
+- **Routed out — the checkbox's accessible name.** It is `Completed` on every record, so a screen
+  reader user tabbing the list does not hear which Task the box belongs to; the sentence names the
+  link beside it, not the box. Borrowing the sentence with `aria-labelledby`, as the overlay does,
+  would contradict this spec's frozen Always list ("Every display string comes from
+  `src/ui/labels.ts` (AD-9), the checkbox's accessible name included"), so it needs
+  `bmad-correct-course` rather than a patch here. Recorded in `.logs/shyam-chandra-k-c/issues.md`.
+- **Verified, no change.** AC 5 holds untouched — `tests/unit/selectors.test.ts` drives both
+  predicates off a literal `TODAY` and a `RETENTION` constant, never a system clock. The 24 px
+  target was measured inside its row at both widths. An unparseable seeded `completedAt` still
+  reads as completed, not archived, and renders raw, which is pre-existing and unwidened.
 
 ## Design Notes
 
@@ -219,6 +296,13 @@ shows, and the stored `completedAt` is a well-formed `LocalDate`. `localDaysAgo`
 *seeded* ages, where the retention boundary is what is under test.
 
 ## Verification
+
+**Run 2026-11-28, all green:** `npm run typecheck` exit 0; `npm run lint` exit 0
+(eslint and the hex scanner); `npm test` 299 tests in 14 files, 12 of them new;
+`npm run build` clean; `npx playwright test` 217 passed, including the 32 new
+`completion.spec.ts` cases at 360 px and 1280 px (`expectTargetFloor` clean with
+the checkbox live, `axe-core` clean, no console output on the built artifact);
+`node scripts/check-bundle-key.mjs dist` exit 0.
 
 **Commands:**
 - `npm run typecheck` -- expected: exit 0

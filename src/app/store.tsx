@@ -51,6 +51,16 @@ export interface StoreState {
    * capture (UX-DR22).
    */
   readonly writeFailure: StorageFailure | null;
+  /**
+   * Ids of Tasks with a Suggestion request in flight (AD-7).
+   *
+   * In-memory only, never written to storage and never derived from a Task's
+   * fields: a reload starts it empty, because no request survives a reload
+   * either. Capture's own Rule Engine call (Story 2.1) has no I/O, so it never
+   * touches this set — it exists for Epic 6's Model Engine, the one caller slow
+   * enough for "being set" to be a real, visible state.
+   */
+  readonly pendingSuggestionTaskIds: ReadonlySet<string>;
 }
 
 /**
@@ -109,7 +119,16 @@ export type Action =
    * key — the Task is gone from state and from the document the reducer writes
    * immediately afterwards, which is why a reload cannot bring it back.
    */
-  | { readonly type: 'task/deleted'; readonly id: string };
+  | { readonly type: 'task/deleted'; readonly id: string }
+  /**
+   * The second source of the start triangle (AD-7): a request is in flight.
+   *
+   * Not yet dispatched anywhere in production — the Rule Engine has no I/O
+   * (Story 2.1), so there is no delay to mark. It exists, reachable and
+   * reducer-tested, for Epic 6's Model Engine to dispatch around its own call.
+   */
+  | { readonly type: 'suggestion/requested'; readonly id: string }
+  | { readonly type: 'suggestion/arrived'; readonly id: string };
 
 /**
  * One patch merged into one Task, by id — what every mutation but creation is.
@@ -172,6 +191,25 @@ function removeOneTask(state: StoreState, id: string): StoreState {
 }
 
 /**
+ * Marks a Task's Suggestion request as pending (`true`) or arrived (`false`)
+ * in `pendingSuggestionTaskIds` — never `tasks`, so a caller comparing `tasks`
+ * by reference (the write trigger below) never sees a reason to write (AD-7).
+ *
+ * An id no Task carries is a no-op, down to the identical state object —
+ * `mergeOneTask`'s contract, kept here too. The same holds for a request
+ * already marked pending or an arrival already cleared: the set does not
+ * change, so neither does the state.
+ */
+function setPendingSuggestion(state: StoreState, id: string, pending: boolean): StoreState {
+  if (!state.tasks.some((task) => task.id === id)) return state;
+  if (state.pendingSuggestionTaskIds.has(id) === pending) return state;
+  const pendingSuggestionTaskIds = new Set(state.pendingSuggestionTaskIds);
+  if (pending) pendingSuggestionTaskIds.add(id);
+  else pendingSuggestionTaskIds.delete(id);
+  return { ...state, pendingSuggestionTaskIds };
+}
+
+/**
  * The pure reducer: state in, state out, no storage.
  *
  * Separated from the writing wrapper below so the state transitions can be
@@ -203,6 +241,10 @@ export function reduce(state: StoreState, action: Action): StoreState {
       // a second key, and nothing is kept to restore from — deletion is the one
       // act in this product with no inverse (AC 1, AC 2).
       return removeOneTask(state, action.id);
+    case 'suggestion/requested':
+      return setPendingSuggestion(state, action.id, true);
+    case 'suggestion/arrived':
+      return setPendingSuggestion(state, action.id, false);
     default:
       // Unreachable while every member of the union has a case above, and the
       // thing that keeps it unreachable: an action this reducer does not know
@@ -249,7 +291,9 @@ export function createPersistingReducer(
  */
 export function initialStoreState(storage: TaskStorage): StoreState {
   const { value, failure } = storage.readTasks();
-  return { tasks: value, readFailure: failure, writeFailure: null };
+  // Always empty: no request survives a reload either, so there is nothing to
+  // restore (AD-7).
+  return { tasks: value, readFailure: failure, writeFailure: null, pendingSuggestionTaskIds: new Set() };
 }
 
 /**
@@ -404,6 +448,15 @@ function useStore(): StoreValue {
 /** Every Task, newest first. */
 export function useTasks(): readonly Task[] {
   return useStore().state.tasks;
+}
+
+/**
+ * Ids of Tasks with a Suggestion request in flight — the second source of the
+ * start triangle (AD-7). Empty until Epic 6's Model Engine has a caller slow
+ * enough to dispatch `suggestion/requested`.
+ */
+export function usePendingSuggestionIds(): ReadonlySet<string> {
+  return useStore().state.pendingSuggestionTaskIds;
 }
 
 /** The capture path: text in, a Task created and persisted, or `null`. */

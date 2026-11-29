@@ -2,10 +2,11 @@
 title: 'Capture never waits for the proposal'
 type: 'feature'
 created: '2026-11-29'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 review_loop_iteration: 0
 context: []
+baseline_commit: '97a1cf8bf3593d6d694dece03372050225b77089'
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
@@ -51,9 +52,9 @@ context: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/app/store.tsx` -- add `pendingSuggestionTaskIds`, the two actions, their reducer cases, and `usePendingSuggestionIds()`.
-- [ ] `src/ui/components/Record.tsx` -- combine both triangle sources.
-- [ ] `tests/unit/store.test.ts` -- the matrix, plus a case proving storage is never touched by either action (no write dispatched).
+- [x] `src/app/store.tsx` -- add `pendingSuggestionTaskIds`, the two actions, their reducer cases, and `usePendingSuggestionIds()`.
+- [x] `src/ui/components/Record.tsx` -- combine both triangle sources.
+- [x] `tests/unit/store.test.ts` -- the matrix, plus a case proving storage is never touched by either action (no write dispatched).
 
 **Acceptance Criteria:** (verbatim from `epics.md` Story 2.2, 7 items.) AC 1 (100 ms, no network) is already proven by Story 1.2/2.1's existing Playwright check and needs no new test, since this story adds no I/O to the capture path. AC 2, 3, 4, 5, 6 are the matrix above. AC 7 (at most one request in flight) is satisfied by the Set's own idempotence (double request) — no caller exists yet that could issue a second one, so no additional guard is added.
 
@@ -62,6 +63,8 @@ context: []
 ## Spec Change Log
 
 ## Review Triage Log
+
+Reviewed 2026-11-29 against the diff since `baseline_commit`, applying the Blind Hunter, Edge Case Hunter and Verification Gap lenses (inline, no subagents, per instruction for this run). Traced every branch `setPendingSuggestion`/`hasActiveCourse` add, re-checked each Intent/Tasks claim against the code, and confirmed all six matrix rows are covered by a test that actually runs and asserts the row's outcome (the "Second source alone" row is covered by the pre-existing Story 2.1 capture test at `tests/e2e/capture.spec.ts:608-613`, since every capture today already has `pendingSuggestionTaskIds` empty and `hasOpenControl` true — the same condition a reload would produce). No `high`, `medium`, `low`, `intent_gap` or `bad_spec` finding survived verification; nothing to route to patch or defer.
 
 ## Design Notes
 

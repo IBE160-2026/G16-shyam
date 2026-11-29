@@ -1,5 +1,5 @@
 import { formatRoute } from '../../app/router';
-import { useCompleteTask, useUnCompleteTask } from '../../app/store';
+import { useCompleteTask, usePendingSuggestionIds, useUnCompleteTask } from '../../app/store';
 import { formatHeaderDate, type LocalDate } from '../../core/localdate';
 import { isCompleted } from '../../core/selectors';
 import type { Task } from '../../core/task';
@@ -196,7 +196,7 @@ function DuePill({ dueDate }: { dueDate: LocalDate | null }) {
 
 /**
  * Whether any of a Suggestion's three controls still needs the user's review
- * (FR-10, AD-7) — the one question the start triangle answers.
+ * (FR-10, AD-7) — the first of the start triangle's two sources.
  */
 function hasOpenControl(suggestion: TaskSuggestion): boolean {
   return (
@@ -204,6 +204,16 @@ function hasOpenControl(suggestion: TaskSuggestion): boolean {
     suggestion.priority.state === 'open' ||
     suggestion.summary.state === 'open'
   );
+}
+
+/**
+ * The start triangle's whole question: is this Task "being set" (AD-7) —
+ * either a Suggestion request is in flight, or one has arrived and still has
+ * an open control. Never one source alone: a Task can carry either, and
+ * Epic 6 is where the first one starts being true.
+ */
+function hasActiveCourse(task: Task, pending: ReadonlySet<string>): boolean {
+  return pending.has(task.id) || (task.suggestion !== null && hasOpenControl(task.suggestion));
 }
 
 /**
@@ -244,7 +254,8 @@ export function Record({ task }: RecordProps) {
   // with a line through it. Two renderings of one state, never the ink alone
   // (UX-DR20), and the tick is the first of them.
   const completed = isCompleted(task);
-  const triangleOpen = task.suggestion !== null && hasOpenControl(task.suggestion);
+  const pendingSuggestionIds = usePendingSuggestionIds();
+  const triangleOpen = hasActiveCourse(task, pendingSuggestionIds);
 
   return (
     <li

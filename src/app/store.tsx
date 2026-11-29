@@ -78,9 +78,9 @@ export type FieldEdit = { [K in EditableField]: Pick<Task, K> }[EditableField];
 /**
  * Every mutation, named.
  *
- * Four actions now. Completion is **two** of them rather than one carrying a
- * nullable date, and deletion (1.7) will add its own, rather than any of them
- * widening into a generic `task/changed` that would make the reducer's history
+ * Five actions now. Completion is **two** of them rather than one carrying a
+ * nullable date, and deletion carries its own rather than any of them widening
+ * into a generic `task/changed` that would make the reducer's history
  * unreadable. Completing and un-completing are different acts with different
  * meanings — one finishes a Task, the other takes it back — and a reducer whose
  * log says `task/completed` is a log you can read.
@@ -98,7 +98,17 @@ export type Action =
    * `Date.now()` inside the reducer would not.
    */
   | { readonly type: 'task/completed'; readonly id: string; readonly completedAt: LocalDate }
-  | { readonly type: 'task/un-completed'; readonly id: string };
+  | { readonly type: 'task/un-completed'; readonly id: string }
+  /**
+   * The one destructive act in the product (FR-4, AC 1).
+   *
+   * The id alone, because there is nothing else to carry: deletion is the
+   * **absence** of a Task rather than a property of one, so no date, no flag
+   * and no `deletedAt` rides with it. There is no soft delete and no second
+   * key — the Task is gone from state and from the document the reducer writes
+   * immediately afterwards, which is why a reload cannot bring it back.
+   */
+  | { readonly type: 'task/deleted'; readonly id: string };
 
 /**
  * One patch merged into one Task, by id — what every mutation but creation is.
@@ -137,6 +147,30 @@ function mergeOneTask(state: StoreState, id: string, patch: Partial<Task>): Stor
 }
 
 /**
+ * One Task dropped from the list, by id — the whole of deletion (FR-4, AC 1).
+ *
+ * A `filter` rather than a `mergeOneTask` with some emptying patch: there is no
+ * field to write, because the Task does not become anything. It stops being in
+ * the document, and the adapter writes the shorter array.
+ *
+ * It keeps `mergeOneTask`'s one load-bearing contract — **an id matching
+ * nothing returns the identical state object** — because `createPersistingReducer`
+ * decides whether to write by comparing `tasks` by reference. A new array built
+ * from a filter that removed nothing would make a surface outliving its Task
+ * (a kept link, a second tab) rewrite a document that did not move.
+ *
+ * The survivors are the **same objects**, in the same order: `filter` copies
+ * references, so deleting one record neither re-renders the others nor moves
+ * them. Newest-first is a capture order, and nothing about removing a sibling
+ * changes when a Task was captured.
+ */
+function removeOneTask(state: StoreState, id: string): StoreState {
+  const tasks = state.tasks.filter((task) => task.id !== id);
+  if (tasks.length === state.tasks.length) return state;
+  return { ...state, tasks };
+}
+
+/**
  * The pure reducer: state in, state out, no storage.
  *
  * Separated from the writing wrapper below so the state transitions can be
@@ -162,11 +196,16 @@ export function reduce(state: StoreState, action: Action): StoreState {
       // And un-completing clears it, which is the whole of the recovery: there
       // is nothing else to put back, because nothing else ever moved (AC 3).
       return mergeOneTask(state, action.id, { completedAt: null });
+    case 'task/deleted':
+      // Permanent and total: the Task leaves the list, and the write below
+      // leaves it out of the document. Nothing is flagged, nothing is moved to
+      // a second key, and nothing is kept to restore from — deletion is the one
+      // act in this product with no inverse (AC 1, AC 2).
+      return removeOneTask(state, action.id);
     default:
       // Unreachable while every member of the union has a case above, and the
-      // thing that keeps it unreachable when deletion makes that five: an
-      // action this reducer does not know is a no-op, never a dropped-through
-      // `undefined`.
+      // thing that keeps it unreachable: an action this reducer does not know
+      // is a no-op, never a dropped-through `undefined`.
       return state;
   }
 }
@@ -257,6 +296,8 @@ interface StoreValue {
   readonly completeTask: (id: string) => void;
   /** Un-completes one Task, by id, clearing `completedAt` (FR-5). */
   readonly unCompleteTask: (id: string) => void;
+  /** Removes one Task, by id, permanently (FR-4). */
+  readonly deleteTask: (id: string) => void;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
@@ -316,9 +357,24 @@ export function StoreProvider({ storage, ids, today, children }: StoreProviderPr
     dispatch({ type: 'task/un-completed', id });
   }, []);
 
+  // The id and nothing else: no date to stamp, no value to parse, no field to
+  // narrow. Deletion is the only mutation with nothing to validate, which is
+  // also why it needs no domain function — a Task that is not there is not a
+  // Task in a particular state (FR-4).
+  const deleteTask = useCallback((id: string): void => {
+    dispatch({ type: 'task/deleted', id });
+  }, []);
+
   const value = useMemo<StoreValue>(
-    () => ({ state, createTaskFromText, editTaskField, completeTask, unCompleteTask }),
-    [state, createTaskFromText, editTaskField, completeTask, unCompleteTask],
+    () => ({
+      state,
+      createTaskFromText,
+      editTaskField,
+      completeTask,
+      unCompleteTask,
+      deleteTask,
+    }),
+    [state, createTaskFromText, editTaskField, completeTask, unCompleteTask, deleteTask],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
@@ -378,4 +434,17 @@ export function useCompleteTask(): (id: string) => void {
  */
 export function useUnCompleteTask(): (id: string) => void {
   return useStore().unCompleteTask;
+}
+
+/**
+ * Deletes one Task, permanently (FR-4, AC 1).
+ *
+ * The id alone, and no second step here: the deliberateness lives in the
+ * control — Task detail's two-press `DELETE` / `CONFIRM DELETE` — because that
+ * is where the user is, and a confirmation held in the store would be a piece
+ * of transient interface state the document would then be tempted to persist.
+ * By the time this is called the act is settled.
+ */
+export function useDeleteTask(): (id: string) => void {
+  return useStore().deleteTask;
 }

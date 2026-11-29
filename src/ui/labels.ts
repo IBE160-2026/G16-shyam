@@ -309,6 +309,43 @@ export const labels = {
     noSummary: 'No summary',
     noNotes: 'No notes',
     notCompleted: 'Not completed',
+    /**
+     * The `ACTIONS` block — what can be *done* to the Task, below what it is
+     * (`m6` at x=14 y=451, `d5` in the right column at y=420).
+     *
+     * One control of the three the frames draw: `COMPLETE` would be a second
+     * completion control, which the record already owns, and `SUGGEST AGAIN` is
+     * Epic 2's (FR-11). The two caption lines the frames set beneath those two
+     * belong to them and are absent with them.
+     */
+    actions: {
+      /** The block heading, in apparatus type like every other heading here. */
+      heading: 'ACTIONS',
+      /**
+       * The control at rest, and the whole of its warning (FR-4, UX-DR18).
+       *
+       * One word, and the act's own word: it names what it does rather than
+       * asking a question, and it names it in the apparatus voice because it is
+       * the app offering a control, not the user's own sentence. Nothing here
+       * is alarming and nothing is red — there is no destructive ink in this
+       * design system and none was invented for this (UX-DR20).
+       */
+      delete: 'DELETE',
+      /**
+       * The same control, armed — the second press is the confirmation, and
+       * there is no dialog anywhere in this world to put one in.
+       *
+       * The **word** carries the armed state, never a colour and never a change
+       * of shape (UX-DR20), which is also what makes it audible: it is one
+       * `button` throughout, so a screen reader announces the focused control's
+       * new accessible name for free. The visible text *is* that name, as on
+       * `CLEAR DATE` and the recovery panel's `BACK TO TODAY` — an `aria-label`
+       * that did not contain it would fail `label-content-name-mismatch` and
+       * would leave anyone operating by voice naming a control the app does not
+       * answer to.
+       */
+      confirmDelete: 'CONFIRM DELETE',
+    },
   },
 
   /**

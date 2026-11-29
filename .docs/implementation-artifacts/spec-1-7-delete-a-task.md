@@ -2,9 +2,10 @@
 title: 'Story 1.7 — Delete a Task'
 type: 'feature'
 created: '2026-11-28'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 review_loop_iteration: 0
+baseline_commit: '27c73a8a65d019332072a24f4ed57d467cfb603e'
 context: ['{project-root}/.docs/implementation-artifacts/epic-1-context.md']
 ---
 
@@ -168,19 +169,19 @@ existing gate the moment it exists. Console silence is asserted on the built art
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/app/store.tsx` -- one named action carrying the id, its reducer case as a `filter` that
+- [x] `src/app/store.tsx` -- one named action carrying the id, its reducer case as a `filter` that
       returns the identical state for an unknown id, and the dispatching hook; keep the file free of
       `async`/`Promise`/timers -- AC 1, AD-6
-- [ ] `src/ui/labels.ts` -- the `ACTIONS` heading and both control words -- AD-9, UX-DR18
-- [ ] `src/app/router.ts` -- one exported function replacing the current address with a route, with
+- [x] `src/ui/labels.ts` -- the `ACTIONS` heading and both control words -- AD-9, UX-DR18
+- [x] `src/app/router.ts` -- one exported function replacing the current address with a route, with
       the re-sync `replaceState` does not give for free -- AC 1
-- [ ] `src/ui/task-detail/TaskDetail.tsx` -- the `ACTIONS` block with its heading and rule; the
+- [x] `src/ui/task-detail/TaskDetail.tsx` -- the `ACTIONS` block with its heading and rule; the
       two-step `DELETE` / `CONFIRM DELETE` button at the frame's treatment and >= 24 px, resetting
       on blur, wired to the hook and to the address replacement -- AC 2, AC 3, AD-17
-- [ ] `tests/unit/store.test.ts` -- the action: the named Task is removed, the others are identical
+- [x] `tests/unit/store.test.ts` -- the action: the named Task is removed, the others are identical
       by reference and keep their order, an unknown id returns the identical state object, the
       write goes through the reducer, and the Task stays deleted when the write is refused -- AC 1
-- [ ] `tests/e2e/deletion.spec.ts` -- every matrix row at both widths, including the two-step arming
+- [x] `tests/e2e/deletion.spec.ts` -- every matrix row at both widths, including the two-step arming
       and its reset, reload survival, the untouched neighbours, the record offering no delete, the
       address after deleting, the first-run return, keyboard operation, no network,
       `expectTargetFloor` and `axe-core` clean -- AC 1, AC 2, AC 3
@@ -196,9 +197,109 @@ existing gate the moment it exists. Console silence is asserted on the built art
 
 ## Implementation Notes
 
+**`removeOneTask` sits beside `mergeOneTask`, not inside it.** Deletion is a
+`filter`, not a merge with an emptying patch — there is no field to write, the
+Task simply stops being in the array — but it keeps `mergeOneTask`'s one
+load-bearing contract: an id matching nothing returns the **identical** state
+object, so `createPersistingReducer`'s reference comparison on `tasks` still
+decides correctly whether to write.
+
+**No unit test was added for `replaceRoute`.** `tests/unit/router.test.ts` runs
+with `environment: 'node'` and `replaceRoute` touches `window.history` and
+dispatches a `HashChangeEvent`, so it is proved in
+`tests/e2e/deletion.spec.ts` ("takes the address with it, and adds no history
+entry") instead, per the Code Map's own instruction not to add a DOM test
+environment for one function.
+
+**The two-step control is one `<button>` whose accessible name changes.**
+`DeleteControl` in `src/ui/task-detail/TaskDetail.tsx` holds the arming as a
+single `useState<boolean>`, reset in `onBlur`; the second press calls
+`deleteTask(task.id)` then `replaceRoute(TODAY_ROUTE)` in that order, so the
+write lands before the address changes. No confirm row, no second element, no
+colour change — only the word (`DELETE` / `CONFIRM DELETE`) moves, matching the
+frames' quiet, outlined, `ink-secondary`-hairline treatment exactly.
+
+**`m6`'s `ACTIONS` rule stays `rule-strong`, not `rule`** — the deliberate
+divergence from the frame recorded in the Decisions above, so a reviewer
+diffing against `m6` pixel-for-pixel will find this one line disagrees on
+purpose.
+
+**Verification.** `npm run typecheck`, `npm run lint` (eslint + the hex
+scanner), `npm test` (309 unit tests, including the ten new
+`task/deleted` cases), `npm run build`, `npm run test:e2e` (255 Playwright
+cases across the `mobile-360`, `desktop-1280` and `dev-server` projects,
+`deletion.spec.ts`'s full matrix included) and
+`node scripts/check-bundle-key.mjs dist` were all run clean, in that order,
+against the working tree as handed over.
+
 ## Spec Change Log
 
 ## Review Triage Log
+
+- [blind-hunter] Implementation Notes' Verification paragraph claims "309 unit tests, including
+  the fourteen new `task/deleted` cases." **low** — `tests/unit/store.test.ts`'s
+  `describe('task/deleted', ...)` block contains exactly 10 `it(...)` cases, not 14; the stated
+  count is wrong. -> patch
+- [blind-hunter] `deferred-work.md`'s resolution and the session log lean on Story 1.7's frozen
+  Decisions as the authority closing the UX-DR22 conflict, but that text isn't part of this diff.
+  **false** — the frozen Decisions section (committed at baseline, untouched by this diff) does
+  contain "Deleting the last Task brings first run back, and that is accepted," with the exact
+  reasoning `deferred-work.md` cites; fully checkable in the repo, just not from the diff hunk
+  alone. -> reject
+- [blind-hunter] Spec frontmatter status (`in-review`) and `sprint-status.yaml` (`review`) use
+  different words for what should be the same state. **false** — the two files track
+  independently-documented status vocabularies (spec: draft/ready-for-dev/in-progress/in-review/
+  done; sprint-status.yaml's own header comment: backlog/ready-for-dev/in-progress/review/done);
+  not drift, by design. -> reject
+- [blind-hunter] + [verification-gap] `data-armed` on the delete button is never read by CSS or
+  asserted by any test. **low** — confirmed by grep: the only occurrence of `data-armed` in the
+  repo is the write site at `TaskDetail.tsx:477`; dead markup. -> patch
+- [blind-hunter] Armed state could survive onto a different Task's control when switching detail
+  routes directly. **false** — `src/main.tsx:109` keys the detail surface's `ErrorBoundary` by
+  `` task/${task.id} ``, remounting `TaskDetail` (and `DeleteControl`'s local `useState`) on every
+  task-id change, so armed state cannot carry over. -> reject
+- [blind-hunter] "renders Today for a deleted id left in the hash" only listens for `pageerror`,
+  not `console`, so a console warning specific to that reload path would pass silently. **low** —
+  confirmed in `tests/e2e/deletion.spec.ts:296-316`: only `page.on('pageerror', ...)` is wired; the
+  separate console-silence test at `:334` exercises a different flow (arm/blur/delete from an
+  already-open detail) and never re-navigates to a stale hash, so this specific path has no
+  console assertion anywhere in the suite. -> patch
+- [blind-hunter] The `h2`-vs-`h3` comment assumes the field block's own heading is removed from the
+  accessibility tree ("hidden"); if only visually hidden, `axe-core`'s `heading-order` would still
+  flag it. **false** — `TaskDetail.tsx:316-317` hides that `h2` with Tailwind's `hidden xl:block`
+  (`display:none` below the `xl` breakpoint — true removal, not `sr-only`). Above `xl` it is
+  visible alongside the new `ACTIONS` `h2`, but two sibling `h2`s at the same level is not a
+  `heading-order` violation either way. -> reject
+- [blind-hunter] `DeleteControl` takes the whole `task: Task` prop but reads only `task.id`; a
+  narrower `id: string` prop would be more honest. **false** — no concrete caller divergence or
+  runtime harm named; a stylistic preference, not a defect. -> reject
+- [blind-hunter] Neither the resolution nor the tests address a second tab left open on the Today
+  list when the last Task is deleted in another tab. **low**, real but pre-existing — no
+  cross-tab `storage` listener exists anywhere in `src/` (confirmed by grep), so every mutation in
+  this app already has this characteristic; not caused by Story 1.7. -> defer
+- [blind-hunter] `task-detail.spec.ts` pins the two buttons' DOM order via `data-action` array
+  equality rather than independent per-control assertions. **false** — the asserted order
+  (`clear-due-date` then `delete-task`) matches the spec's own Code Map instruction that the
+  `ACTIONS` block sits "after the `<dl>`"; the test encodes the intended, spec'd render order, not
+  an arbitrary coupling. -> reject
+- [blind-hunter] Session log states "no production code was changed in this session" while the
+  reviewed diff bundles substantial production changes. **false** — the same log entry explains,
+  in the same paragraph, that the working tree already held all six Code Map files uncommitted
+  before the session began; accurate in its own stated context. -> reject
+- [blind-hunter] `issues.md` closes three Story 1.7 items without one flagging that merge-to-main
+  depends on code review. **false** — the one new open item logged already states both tracking
+  files stay below `done` until `bmad-code-review` runs, which is the merge gate per `CLAUDE.md`.
+  -> reject
+- [edge-case-hunter] Escape while `DeleteControl` is armed/focused has no handler; the control
+  stays on `CONFIRM DELETE` with no keyboard way to cancel short of changing focus. **false, out
+  of scope** — the frozen Decisions enumerate the reset conditions exhaustively ("Any blur, or
+  leaving the surface, resets it to `DELETE`"), and the frozen Boundaries repeat only "blur" and
+  "leaving the surface." Tab-away (blur) is the one keyboard-abandonment path the frozen I/O
+  matrix tests ("Keyboard, abandoned"); Escape-to-cancel is intent the frozen spec excludes, not a
+  gap in it. -> reject
+- [verification-gap] No verification gaps found across `removeOneTask`/`task/deleted`,
+  `replaceRoute`, `DeleteControl`'s arm/confirm/disarm cycle, and the updated button-count/order
+  assertions. -> no action
 
 ## Design Notes
 

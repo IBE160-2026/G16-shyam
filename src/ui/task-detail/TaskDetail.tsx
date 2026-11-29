@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatFullDate, isLocalDate, type LocalDate } from '../../core/localdate';
 import { PRIORITIES, isPriority, type Priority, type Task } from '../../core/task';
-import { useEditTaskField } from '../../app/store';
+import { useDeleteTask, useEditTaskField } from '../../app/store';
+import { TODAY_ROUTE, replaceRoute } from '../../app/router';
 import { PriorityLadder } from '../components/PriorityLadder';
 import { labels } from '../labels';
 
@@ -9,12 +10,14 @@ import { labels } from '../labels';
  * Task detail — every field PRD §3 defines, now editable in place
  * (AC 1, FR-3, UX-DR6, `m6` and `d5`).
  *
- * **It reads and writes six fields; later stories act on the Task itself.**
- * There is no completion control and no delete here: Story 1.6 completes,
- * Story 1.7 deletes, and Epic 2 owns every purple element the frames draw on
- * this surface — the course table, the three controls, the engine chip. The
- * accepted consequence is that a reviewer comparing this to `m6` finds those
- * missing; the story's Never list is the record of which.
+ * **It reads and writes six fields, and deletes the Task.** Completion stays
+ * the record's act (Story 1.6) and has no second control here; what this
+ * surface owns, since Story 1.7, is the `ACTIONS` block and the one Epic 1
+ * control in it. Epic 2 owns every purple element the frames draw on this
+ * surface — the course table, the engine chip, and the two further controls
+ * beside `DELETE` with their caption lines. The accepted consequence is that a
+ * reviewer comparing this to `m6` finds those missing; each story's Never list
+ * is the record of which.
  *
  * **The fields are live native controls, not a click-to-edit mode.**
  * EXPERIENCE.md's `Edit` primitive — "open a standard control in place, `Apply`
@@ -387,7 +390,96 @@ export function TaskDetail({ task }: TaskDetailProps) {
           )}
         </Field>
       </dl>
+
+      {/*
+        The `ACTIONS` block — what can be done to the Task, below what it is.
+        `m6` draws it at x=14 y=451 and `d5` in the right column at y=420, both
+        with a heading and a rule above three 26 px controls. One of the three
+        belongs to Epic 1 (AC 2).
+
+        A `section` with its heading, so the block is a landmark-less but named
+        region rather than a `div` a screen reader walks through unannounced.
+        An `h2` rather than an `h3`: the field block's own heading is hidden at
+        360 px, so an `h3` here would jump from the header's `h1` and fail
+        `axe-core`'s `heading-order`.
+      */}
+      <section data-task-detail="actions" className="mt-group-gap-max">
+        <h2 className={`${APPARATUS} text-body tracking-apparatus-min text-ink`}>
+          {labels.taskDetail.actions.heading}
+        </h2>
+
+        {/*
+          A 1.2 px `rule-strong` opens the block, the way DESIGN.md bounds one
+          and the way the field block directly above it is opened. `m6` strokes
+          this particular line in `rule`; DESIGN.md wins over a frame by its own
+          rule, and matching the block above it on the same surface matters more
+          than matching one SVG stroke.
+        */}
+        <div className="mt-group-gap-min flex flex-wrap gap-group-gap-min border-t-[1.2px] border-rule-strong pt-group-gap-min">
+          <DeleteControl task={task} />
+        </div>
+      </section>
     </section>
+  );
+}
+
+/**
+ * `DELETE`, then `CONFIRM DELETE` — the only destructive act in the product
+ * (FR-4, AC 1, AC 3, UX-DR18).
+ *
+ * **Two presses, one button.** Deletion is permanent with no undo anywhere in
+ * Epic 1, and AC 3 asks for a control never reachable by accident, which one
+ * press on an ordinary outlined button does not deliver. The second press is
+ * the whole confirmation: a confirm row with controls of its own would be the
+ * modal this world forbids drawn flat, and there is no overlay component to
+ * draw a real one in. Changing the word inside the control the user already
+ * pressed keeps `m6`'s geometry exactly, keeps the tab order at one stop, and
+ * makes the armed state something a screen reader announces for free — the
+ * accessible name of the focused button changes.
+ *
+ * **The arming is local, transient and never persisted.** It resets on blur, so
+ * an armed control cannot sit waiting for a press the user has forgotten about,
+ * and it cannot survive leaving the surface: this component unmounts with it.
+ * Nothing about it reaches the store or the document.
+ *
+ * **It is quiet.** `m6` draws `DELETE` identically to the benign control beside
+ * it — `surface` fill, one 1 px `ink-secondary` hairline, `ink` text, 26 px
+ * high. There is no destructive ink in this design system and none was invented
+ * here (UX-DR20, DESIGN.md token set).
+ */
+function DeleteControl({ task }: { task: Task }) {
+  const deleteTask = useDeleteTask();
+  const words = labels.taskDetail.actions;
+  const [armed, setArmed] = useState(false);
+
+  const press = useCallback((): void => {
+    if (!armed) {
+      setArmed(true);
+      return;
+    }
+    deleteTask(task.id);
+    // The address follows the act. The Task this hash names is gone, so
+    // `src/main.tsx` would render Today under `#/task/<a deleted id>` — correct
+    // on screen and false in the address bar, and a reload or a share would
+    // carry the falsehood. `replaceRoute` adds no history entry, so Back still
+    // behaves as Story 1.4 built it.
+    replaceRoute(TODAY_ROUTE);
+  }, [armed, deleteTask, task.id]);
+
+  const disarm = useCallback((): void => {
+    setArmed(false);
+  }, []);
+
+  return (
+    <button
+      type="button"
+      data-action="delete-task"
+      onClick={press}
+      onBlur={disarm}
+      className={`h-button-height-max shrink-0 cursor-pointer border border-ink-secondary bg-surface px-group-gap-min ${APPARATUS} text-apparatus tracking-apparatus-min text-ink outline-offset-2 outline-ink focus-visible:outline-2`}
+    >
+      {armed ? words.confirmDelete : words.delete}
+    </button>
   );
 }
 

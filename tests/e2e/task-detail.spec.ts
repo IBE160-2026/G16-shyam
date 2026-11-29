@@ -166,18 +166,18 @@ test.describe('opening a Task', () => {
     const text = await page.locator('[data-surface="task-detail"]').innerText();
     expect(text).not.toContain('PROJECT');
     expect(text).not.toContain('CREATED');
-    // No course table, no engine chip, and no *buttons* — every purple element
-    // on this surface belongs to Epic 2, and the editable fields Story 1.5 adds
-    // are native controls rather than an Apply/Cancel pair. A button here would
-    // be the review idiom leaking in, or a Complete/Delete arriving before
-    // Stories 1.6 and 1.7 own them.
+    // No course table and no engine chip — every purple element on this
+    // surface belongs to Epic 2, and the editable fields Story 1.5 adds are
+    // native controls rather than an Apply/Cancel pair.
     await expect(page.locator('[data-surface="task-detail"] table')).toHaveCount(0);
-    // One button, and exactly one: the due date's clear control. No Apply, no
-    // Cancel, no Complete and no Delete — the review idiom belongs to Epic 2
-    // and completion and deletion to Stories 1.6 and 1.7.
+    // Two buttons, and exactly two: the due date's clear control (Story 1.5)
+    // and the `ACTIONS` block's delete control (Story 1.7). No Apply, no
+    // Cancel — the review idiom belongs to Epic 2 — and no `COMPLETE`, which
+    // would be a second completion control the record already owns.
     const buttons = page.locator('[data-surface="task-detail"] button');
-    await expect(buttons).toHaveCount(1);
-    await expect(buttons).toHaveAttribute('data-action', 'clear-due-date');
+    await expect(buttons).toHaveCount(2);
+    expect(await buttons.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-action'))))
+      .toEqual(['clear-due-date', 'delete-task']);
 
     // Exactly the six editable fields, no more: `completed` stays read-only.
     const controls = page.locator('[data-surface="task-detail"] [data-edit]');
@@ -1101,7 +1101,14 @@ test.describe('editing a field', () => {
     await expect(page.locator('[data-surface="task-detail"]')).toBeVisible();
 
     await expect(page.locator('[data-action="clear-due-date"]')).toHaveCount(0);
-    await expect(page.locator('[data-surface="task-detail"] button')).toHaveCount(0);
+    // No *field* control is left on the surface with nothing to act on. The
+    // `ACTIONS` block's `DELETE` is excluded by name: Story 1.7 put it there
+    // deliberately and it acts on the Task rather than on a field, so a bare
+    // `button` count would now be asserting that this story's block does not
+    // exist.
+    await expect(
+      page.locator('[data-surface="task-detail"] button:not([data-action="delete-task"])'),
+    ).toHaveCount(0);
 
     // And a date set from empty brings the control with it.
     await fieldControl(page, 'due-date').fill('2027-03-01');

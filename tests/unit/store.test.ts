@@ -97,7 +97,7 @@ function recordingStorage(initial: readonly Task[] = []): RecordingStorage {
   };
 }
 
-const EMPTY: StoreState = { tasks: [], readFailure: null, writeFailure: null };
+const EMPTY: StoreState = { tasks: [], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set() };
 
 /**
  * Monday 2026-11-16 — the reference date, passed in as the argument it is.
@@ -148,6 +148,7 @@ describe('the named actions', () => {
       tasks: [createTask('id-1', 'Pay rent')],
       readFailure: null,
       writeFailure: null,
+      pendingSuggestionTaskIds: new Set(),
     };
     const after = reduce(before, { type: 'task/created', task: createTask('id-2', 'Study') });
 
@@ -330,7 +331,7 @@ describe('task/field-edited', () => {
    */
   const first = createTask('id-1', 'Submit assignment in IBE160');
   const second = createTask('id-2', 'Pay rent');
-  const both: StoreState = { tasks: [first, second], readFailure: null, writeFailure: null };
+  const both: StoreState = { tasks: [first, second], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set() };
 
   it('writes one field and leaves the other seven alone', () => {
     const next = reduce(both, {
@@ -377,14 +378,14 @@ describe('task/field-edited', () => {
 
   it('clears a nullable field rather than dropping it', () => {
     const dated: Task = { ...first, dueDate: '2026-11-20', notes: 'something', summary: 'a summary' };
-    const state: StoreState = { tasks: [dated], readFailure: null, writeFailure: null };
+    const state: StoreState = { tasks: [dated], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set() };
     for (const edit of [{ dueDate: null }, { notes: null }, { summary: null }] as const) {
       const next = reduce(state, { type: 'task/field-edited', id: 'id-1', edit });
       expect(next.tasks[0], JSON.stringify(edit)).toEqual({ ...dated, ...edit });
     }
     // Tags clear to the empty list, which is their absence (there is no null).
     const cleared = reduce(
-      { tasks: [{ ...first, tags: ['school'] }], readFailure: null, writeFailure: null },
+      { tasks: [{ ...first, tags: ['school'] }], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set() },
       { type: 'task/field-edited', id: 'id-1', edit: { tags: [] } },
     );
     expect(cleared.tasks[0]?.tags).toEqual([]);
@@ -417,7 +418,7 @@ describe('task/field-edited', () => {
     const reducer = createPersistingReducer(storage);
     storage.failWrite = 'quota-exceeded';
     const next = reducer(
-      { tasks: [first], readFailure: null, writeFailure: null },
+      { tasks: [first], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set() },
       { type: 'task/field-edited', id: 'id-1', edit: { priority: 'high' } },
     );
     // An edit that could not be stored still happened, exactly as a capture
@@ -441,7 +442,7 @@ describe('task/completed and task/un-completed', () => {
    */
   const first = createTask('id-1', 'Submit assignment in IBE160');
   const second = createTask('id-2', 'Pay rent');
-  const both: StoreState = { tasks: [first, second], readFailure: null, writeFailure: null };
+  const both: StoreState = { tasks: [first, second], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set() };
 
   /** The same Task with every other field set, so "only `completedAt`" has something to prove. */
   const full: Task = {
@@ -462,7 +463,7 @@ describe('task/completed and task/un-completed', () => {
   });
 
   it('stamps it on a Task with every other field set, and only it', () => {
-    const state: StoreState = { tasks: [full], readFailure: null, writeFailure: null };
+    const state: StoreState = { tasks: [full], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set() };
     const next = reduce(state, { type: 'task/completed', id: 'id-1', completedAt: MONDAY });
     expect(next.tasks[0]).toEqual({ ...full, completedAt: MONDAY });
   });
@@ -566,7 +567,7 @@ describe('task/completed and task/un-completed', () => {
     const reducer = createPersistingReducer(storage);
     storage.failWrite = 'quota-exceeded';
     const next = reducer(
-      { tasks: [first], readFailure: null, writeFailure: null },
+      { tasks: [first], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set() },
       { type: 'task/completed', id: 'id-1', completedAt: MONDAY },
     );
     // A completion that could not be stored still happened, exactly as a
@@ -595,6 +596,7 @@ describe('task/deleted', () => {
     tasks: [first, second, third],
     readFailure: null,
     writeFailure: null,
+    pendingSuggestionTaskIds: new Set(),
   };
 
   it('removes the named Task and no other', () => {
@@ -624,7 +626,7 @@ describe('task/deleted', () => {
 
   it('deletes a completed Task like any other', () => {
     const completed: Task = { ...first, completedAt: MONDAY };
-    const state: StoreState = { tasks: [completed, second], readFailure: null, writeFailure: null };
+    const state: StoreState = { tasks: [completed, second], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set() };
     // Completion is neither a precondition for deletion nor a shield against
     // it: the two acts are distinct, and Archive is not where a deleted Task
     // goes (AC 2).
@@ -633,14 +635,19 @@ describe('task/deleted', () => {
   });
 
   it('empties the list when the last Task is deleted', () => {
-    const one: StoreState = { tasks: [first], readFailure: null, writeFailure: null };
+    const one: StoreState = { tasks: [first], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set() };
     const next = reduce(one, { type: 'task/deleted', id: 'id-1' });
     // Zero Tasks, and no flag recording that there once were any. The
     // task document's schema has deliberately avoided a "has had a Task" field
     // since Story 1.2, so Today renders first run again — the accepted reading,
     // since `NOTHING ON FILE YET` is literally true of a list the user emptied.
     expect(next.tasks).toEqual([]);
-    expect(Object.keys(next)).toEqual(['tasks', 'readFailure', 'writeFailure']);
+    expect(Object.keys(next)).toEqual([
+      'tasks',
+      'readFailure',
+      'writeFailure',
+      'pendingSuggestionTaskIds',
+    ]);
   });
 
   it('is a no-op for an id no Task carries, down to the state object', () => {
@@ -689,7 +696,7 @@ describe('task/deleted', () => {
     const reducer = createPersistingReducer(storage);
     storage.failWrite = 'quota-exceeded';
     const next = reducer(
-      { tasks: [first, second], readFailure: null, writeFailure: null },
+      { tasks: [first, second], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set() },
       { type: 'task/deleted', id: 'id-1' },
     );
     // The deletion happened, exactly as a capture that could not be stored
@@ -699,6 +706,65 @@ describe('task/deleted', () => {
     // disagree with the screen for the rest of the session.
     expect(next.tasks).toEqual([second]);
     expect(next.writeFailure).toBe('quota-exceeded');
+  });
+});
+
+describe('suggestion/requested and suggestion/arrived (Story 2.2)', () => {
+  /**
+   * The start triangle's second source (AD-7): a Task "being set" while a
+   * Suggestion request is in flight. Nothing in production dispatches either
+   * action yet — the Rule Engine has no I/O — so these are tested directly
+   * against `reduce`, for Epic 6's Model Engine to call later.
+   */
+  const first = createTask('id-1', 'Submit assignment in IBE160');
+  const second = createTask('id-2', 'Pay rent');
+  const both: StoreState = {
+    tasks: [first, second],
+    readFailure: null,
+    writeFailure: null,
+    pendingSuggestionTaskIds: new Set(),
+  };
+
+  it('adds the id and shows no other change', () => {
+    const next = reduce(both, { type: 'suggestion/requested', id: 'id-1' });
+    expect(next.pendingSuggestionTaskIds.has('id-1')).toBe(true);
+    // Task fields untouched, and the array itself unmoved.
+    expect(next.tasks).toBe(both.tasks);
+  });
+
+  it('removes the id on arrival', () => {
+    const requested = reduce(both, { type: 'suggestion/requested', id: 'id-1' });
+    const arrived = reduce(requested, { type: 'suggestion/arrived', id: 'id-1' });
+    expect(arrived.pendingSuggestionTaskIds.has('id-1')).toBe(false);
+  });
+
+  it('never arriving leaves the Task fully usable, with no error anywhere', () => {
+    const next = reduce(both, { type: 'suggestion/requested', id: 'id-1' });
+    // Defaults untouched: nothing about a pending request changes the Task.
+    expect(next.tasks[0]).toEqual(first);
+  });
+
+  it('is idempotent: a second request leaves the id in the set once', () => {
+    const once = reduce(both, { type: 'suggestion/requested', id: 'id-1' });
+    const twice = reduce(once, { type: 'suggestion/requested', id: 'id-1' });
+    expect(twice.pendingSuggestionTaskIds.size).toBe(1);
+    // No change the second time: the identical state object comes back.
+    expect(twice).toBe(once);
+  });
+
+  it('is a no-op, down to the state object, for an id no Task carries', () => {
+    expect(reduce(both, { type: 'suggestion/requested', id: 'missing' })).toBe(both);
+    expect(reduce(both, { type: 'suggestion/arrived', id: 'missing' })).toBe(both);
+  });
+
+  it('never triggers a write: the persisting reducer sees the same tasks array', () => {
+    const storage = recordingStorage([first, second]);
+    const reducer = createPersistingReducer(storage);
+    const requested = reducer(both, { type: 'suggestion/requested', id: 'id-1' });
+    reducer(requested, { type: 'suggestion/arrived', id: 'id-1' });
+    // `createPersistingReducer` writes only when `tasks` moves by reference
+    // (AD-6); neither action touches it, so storage is never asked to write.
+    expect(storage.writes).toEqual([]);
   });
 });
 
@@ -788,7 +854,12 @@ describe('when storage will not take the write', () => {
     const reducer = createPersistingReducer(unavailable);
 
     let state = initialStoreState(unavailable);
-    expect(state).toEqual({ tasks: [], readFailure: 'unavailable', writeFailure: null });
+    expect(state).toEqual({
+      tasks: [],
+      readFailure: 'unavailable',
+      writeFailure: null,
+      pendingSuggestionTaskIds: new Set(),
+    });
 
     const ids = countingIds();
     for (const text of ['one', 'two', 'three']) {
@@ -825,6 +896,7 @@ describe('the initial state', () => {
       tasks: stored,
       readFailure: null,
       writeFailure: null,
+      pendingSuggestionTaskIds: new Set(),
     });
   });
 
@@ -839,6 +911,7 @@ describe('the initial state', () => {
       tasks: [],
       readFailure: 'unreadable',
       writeFailure: null,
+      pendingSuggestionTaskIds: new Set(),
     });
   });
 });

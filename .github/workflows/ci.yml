@@ -89,9 +89,11 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-      # The key has two homes and neither is the bundle (AD-8).
+      # The key has two homes and neither is the bundle (AD-8). The worker
+      # check is appended here rather than given a step of its own, which is
+      # what keeps the gate's five named checks at five (Story 1.8, AD-11).
       - name: Check 5 — no API key in the built artifact
-        run: node scripts/check-bundle-key.mjs dist
+        run: node scripts/check-bundle-key.mjs dist && node scripts/check-sw-host.mjs dist
 
       # Epic 4 adds the FR-20 harness step and the SM-1 accuracy floor to this
       # same workflow, and Epic 5 verifies it runs keyless and offline (AD-19).

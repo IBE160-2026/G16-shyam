@@ -1,20 +1,44 @@
+import { readFileSync } from 'node:fs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import type { Plugin } from 'vite';
+import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig } from 'vitest/config';
 import { labels } from './src/ui/labels.ts';
 
 /**
- * The only network host the application may ever reach (AD-11). `connect-src`
- * is the mechanical half of that rule: the Anthropic API and nothing else, so a
- * third-party call cannot be added later without the policy refusing it.
+ * One custom property's hex value out of `src/ui/theme.css`, read at
+ * generation time.
  *
- * Everything else is closed down to the origin. There is no CDN, no analytics
- * and no third-party script in this product, so `'self'` is not a compromise.
+ * The PWA manifest needs two colours (`theme_color`, `background_color`) and
+ * this is how it gets them without ever retyping a hex literal outside the
+ * one file `scripts/check-hex.mjs` exempts (AD-18) — `theme.css` stays the
+ * only place a colour is spelled out, manifest included.
+ */
+function themeColor(property: string): string {
+  const css = readFileSync(new URL('./src/ui/theme.css', import.meta.url), 'utf8');
+  const match = new RegExp(`--${property}:\\s*(#[0-9a-fA-F]{6})\\s*;`).exec(css);
+  if (match?.[1] === undefined) {
+    throw new Error(`vite.config.ts: theme.css has no custom property --${property}`);
+  }
+  return match[1];
+}
+
+/**
+ * The only network host the application may ever reach (AD-11), plus the
+ * origin itself.
+ *
+ * `'self'` was added alongside the Anthropic host for the service worker's own
+ * sake: `generateSW`'s precache step fetches the shell's own assets to seed
+ * the cache, and a `connect-src` that named only the Anthropic host would block
+ * those same-origin fetches (a gap `deferred-work.md` flagged against Story
+ * 1.1). Nothing else is widened — every other directive is still closed to the
+ * origin, and there is no CDN, no analytics and no third-party script in this
+ * product.
  */
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
-  "connect-src https://api.anthropic.com",
+  "connect-src 'self' https://api.anthropic.com",
   "script-src 'self'",
   "style-src 'self'",
   "font-src 'self'",
@@ -90,8 +114,59 @@ function documentStrings(): Plugin {
   };
 }
 
+/**
+ * The PWA shell (AC 1, AC 2, AC 3, AC 5).
+ *
+ * `generateSW` with `registerType: 'autoUpdate'` precaches the shell and takes
+ * over automatically — no update prompt, no custom UI. `injectRegister: false`
+ * is the only setting consistent with `script-src 'self'`: the plugin's other
+ * modes inject an inline or `src`-less script, and the one path this policy
+ * allows is importing `registerSW` from `virtual:pwa-register` in
+ * `src/main.tsx`.
+ *
+ * No `runtimeCaching` rule appears here, and that absence is deliberate and
+ * load-bearing (AD-11): it is what keeps the worker from ever routing a
+ * request to `api.anthropic.com`. `name`/`short_name`/`description` come from
+ * `labels.ts` rather than a second copy of the product's name (AD-9); the two
+ * committed icons are `scripts/generate-icons.mjs`'s output, referenced by the
+ * paths it wrote them to.
+ */
+const pwa = VitePWA({
+  registerType: 'autoUpdate',
+  injectRegister: false,
+  manifest: {
+    name: labels.appName,
+    short_name: labels.wordmark,
+    description: labels.appDescription,
+    start_url: '/',
+    scope: '/',
+    display: 'standalone',
+    theme_color: themeColor('color-chrome'),
+    background_color: themeColor('color-ground'),
+    icons: [
+      { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+    ],
+  },
+  workbox: {
+    // The default is `**/*.{js,wasm,css,html}`; `woff2` and `png` are added so
+    // the vendored subset fonts and the two app icons precache with the shell
+    // rather than being fetched — and missing — on the first offline load.
+    globPatterns: ['**/*.{js,wasm,css,html,woff2,png}'],
+    // vite-plugin-pwa defaults this to `'index.html'`, registering a
+    // `NavigationRoute` that answers every navigation the precache does not
+    // recognise. Routing here is hash-based (`#/today`, `#/task/<id>`), so a
+    // hash change never issues a navigation request — there is exactly one
+    // HTML document the browser ever asks for, and the default
+    // precache-and-route behaviour already serves it offline. An SPA fallback
+    // route would be solving a problem this router doesn't have, so the
+    // plugin's default is turned off rather than left in unused.
+    navigateFallback: null,
+  },
+});
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), documentStrings(), contentSecurityPolicy()],
+  plugins: [react(), tailwindcss(), documentStrings(), contentSecurityPolicy(), pwa],
   build: {
     // A grader opens the built artifact from a static host or `vite preview`;
     // nothing here is served by an application server.

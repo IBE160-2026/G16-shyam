@@ -33,6 +33,12 @@ const VALID: Task = {
   priority: 'high',
   summary: 'Hand in the IBE160 assignment',
   completedAt: null,
+  suggestion: {
+    engine: 'rule',
+    tags: { value: ['school'], state: 'open' },
+    priority: { value: 'high', state: 'open' },
+    summary: { value: 'Submit assignment in IBE160', state: 'open' },
+  },
 };
 
 /** A plain object of the same shape, for the mutations below. */
@@ -41,25 +47,28 @@ function stored(overrides: Record<string, unknown> = {}): Record<string, unknown
 }
 
 describe('the Task shape', () => {
-  it('carries exactly the eight fields PRD §3 names, and no derived flag', () => {
+  it('carries exactly the eight fields PRD §3 names, plus the optional Suggestion, and no derived flag', () => {
     const task = createTask('id-1', 'Pay rent');
     // `Project` is absent on purpose — Tier 3, Epic 8. A `completed` or
     // `archived` boolean is absent on principle: both are computed from
     // `completedAt`, and a stored flag would be a second source of truth
-    // (AD-7).
+    // (AD-7). `suggestion` is the one field PRD §3 does not name directly —
+    // it is optional and defaults to `null`, which is why adding it did not
+    // bump `TASK_SCHEMA_VERSION` (AD-6, Epic 2).
     expect(Object.keys(task).sort()).toEqual([
       'completedAt',
       'dueDate',
       'id',
       'notes',
       'priority',
+      'suggestion',
       'summary',
       'tags',
       'text',
     ]);
   });
 
-  it('creates a Task at FR-1 defaults: medium, no Tags, no Summary', () => {
+  it('creates a Task at FR-1 defaults: medium, no Tags, no Summary, no Suggestion', () => {
     expect(createTask('id-1', 'Pay rent')).toEqual({
       id: 'id-1',
       text: 'Pay rent',
@@ -69,6 +78,7 @@ describe('the Task shape', () => {
       priority: 'medium',
       summary: null,
       completedAt: null,
+      suggestion: null,
     });
   });
 
@@ -126,6 +136,7 @@ describe('validateTask', () => {
       priority: 'medium',
       summary: null,
       completedAt: null,
+      suggestion: null,
     });
   });
 
@@ -159,6 +170,12 @@ describe('validateTask', () => {
       stored({ dueDate: '20-11-2026' }),
       stored({ dueDate: '2026-02-30' }),
       stored({ completedAt: 1_763_000_000_000 }),
+      stored({ suggestion: 'rule' }),
+      stored({ suggestion: { ...VALID.suggestion, engine: 'ai' } }),
+      stored({ suggestion: { ...VALID.suggestion, tags: { value: ['school'], state: 'accepted' } } }),
+      stored({ suggestion: { ...VALID.suggestion, tags: { value: ['urgent'], state: 'open' } } }),
+      stored({ suggestion: { ...VALID.suggestion, priority: { value: 'urgent', state: 'open' } } }),
+      stored({ suggestion: { ...VALID.suggestion, summary: { value: 7, state: 'open' } } }),
     ];
     for (const value of wrong) {
       expect(validateTask(value), JSON.stringify(value)).toBeNull();

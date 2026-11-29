@@ -208,25 +208,32 @@ test.describe('completing a Task', () => {
     await expect(sentence(page)).toHaveCSS('color', await tokenColour(page, '--color-ink'));
   });
 
-  test('reaches no network, and proposes nothing', async ({ page, baseURL }) => {
-    // FR-3 and AD-15: completion is not a Suggestion. There is no engine yet,
-    // so this is the assertion that none was added — and that nothing on the
-    // record turned purple, which is the reservation Epic 2 spends.
+  test('reaches no network, and proposes nothing new', async ({ page, baseURL }) => {
+    // FR-3 and AD-15: completion is not a Suggestion, and does not call an
+    // engine of its own — the capture that precedes it already did, which is
+    // why the Rule Engine's own proposal (Story 2.1) is on the record both
+    // before and after completion, unmoved by it either way.
     const requests: string[] = [];
     page.on('request', (request) => {
       requests.push(request.url());
     });
 
-    await captureAndComplete(page);
+    await page.goto('/');
+    await capture(page, SENTENCE);
+    await expect(records(page)).toHaveCount(1);
+    const triangle = records(page).locator('[data-slot="start-triangle"]');
+    await expect(triangle).toHaveAttribute('data-open', 'true');
+
+    requests.length = 0;
+    await checkbox(page).check();
     await checkbox(page).uncheck();
     await checkbox(page).check();
 
     const origin = new URL(baseURL ?? '').origin;
     expect(requests.filter((url) => new URL(url).origin !== origin)).toEqual([]);
-    await expect(records(page).locator('[data-slot="start-triangle"]')).toHaveAttribute(
-      'data-open',
-      'false',
-    );
+    // Unmoved by completion in either direction — still exactly the state the
+    // Rule Engine's own proposal left it in, not reset and not re-triggered.
+    await expect(triangle).toHaveAttribute('data-open', 'true');
   });
 
   test('logs nothing to the console, warning included', async ({ page }) => {

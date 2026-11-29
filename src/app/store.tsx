@@ -4,6 +4,7 @@ import type { LocalDate } from '../core/localdate';
 import { createTask, type Task } from '../core/task';
 import type { Ids } from '../ports/id';
 import type { StorageFailure, TaskStorage } from '../ports/storage';
+import { proposeForTask } from './suggestion-service';
 
 /**
  * The single store, and the only writer to storage (AD-6).
@@ -274,6 +275,11 @@ export function initialStoreState(storage: TaskStorage): StoreState {
  * function takes a third argument. It comes from the Clock port through
  * `src/app/use-today.ts` (AD-2) — never from a clock read here, so this stays a
  * function whose answer is identical on any machine.
+ *
+ * **The Rule Engine proposal is attached here too, synchronously** (Epic 2,
+ * Story 2.1). It has no I/O (AD-1), so there is no delay to hide and no reason
+ * to defer it past this call — Story 2.2's pending-indicator machinery exists
+ * for the Model Engine, which can be slow, not for this one.
  */
 export function captureTask(ids: Ids, text: string, today: LocalDate): Task | null {
   if (text.trim() === '') return null;
@@ -283,7 +289,9 @@ export function captureTask(ids: Ids, text: string, today: LocalDate): Task | nu
   // exactly as it would have been (AC 4). `createTask` already set `dueDate`
   // to `null`, so there is nothing to undo and no second default to keep in
   // step with `core/task.ts`.
-  return parsed === null ? task : { ...task, dueDate: parsed.date };
+  const withDueDate = parsed === null ? task : { ...task, dueDate: parsed.date };
+  const suggestion = proposeForTask(withDueDate, parsed === null ? null : parsed.span);
+  return { ...withDueDate, suggestion };
 }
 
 interface StoreValue {

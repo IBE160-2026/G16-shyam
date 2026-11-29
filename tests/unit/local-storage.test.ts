@@ -132,6 +132,12 @@ describe('writing', () => {
       priority: 'low',
       summary: 'A summary',
       completedAt: '2026-11-18',
+      suggestion: {
+        engine: 'rule',
+        tags: { value: ['school'], state: 'open' },
+        priority: { value: 'high', state: 'punched' },
+        summary: { value: 'Keep my spacing', state: 'struck' },
+      },
     };
 
     storage.writeTasks([rich]);
@@ -287,6 +293,7 @@ describe('the migration chain', () => {
         priority: 'medium',
         summary: null,
         completedAt: null,
+        suggestion: null,
       },
     ]);
   });

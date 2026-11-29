@@ -168,6 +168,29 @@ export const labels = {
   },
 
   /**
+   * The course panel — a Suggestion on screen, and the engine that made it
+   * (FR-7, FR-11, UX-DR8, UX-DR11, Epic 2).
+   *
+   * Three control names, each the accessible name of its numbered circle
+   * (AD-17): the numeral is the visible, decorative mark — the orienteering
+   * course this component is named for — and the word is what a screen reader
+   * announces, the same mark-plus-word split every other stateful record
+   * element already uses.
+   */
+  coursePanel: {
+    controls: {
+      tags: 'Tags',
+      priority: 'Priority',
+      summary: 'Summary',
+    },
+    /** The engine chip's spelled-out name, by engine (FR-11). `model` awaits Epic 6. */
+    engine: {
+      rule: 'Rule Engine',
+      model: 'Model Engine',
+    },
+  },
+
+  /**
    * First run — the only empty state in the product (UX-DR22). Every other list
    * that would be empty reports a count of zero instead, which is why no other
    * surface needs copy like this.

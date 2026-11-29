@@ -21,6 +21,15 @@
 
 import { isLocalDate, type LocalDate } from './localdate';
 import { TASK_SCHEMA_VERSION } from './constants';
+import {
+  isControlState,
+  isEngine,
+  isTag,
+  type Control,
+  type ControlState,
+  type Tag,
+  type TaskSuggestion,
+} from './suggestion';
 
 /** Exactly one of three, lowercase, on every Task (PRD §3). */
 export type Priority = 'high' | 'medium' | 'low';
@@ -61,6 +70,15 @@ export interface Task {
   readonly summary: string | null;
   /** The completion *date*. Completed and archived are derived from it (AD-7). */
   readonly completedAt: LocalDate | null;
+  /**
+   * The Suggestion Engine's proposal for this Task, and its per-control review
+   * state, or `null` before any engine has run (FR-6, FR-7, AD-7, Epic 2).
+   *
+   * Optional rather than schema-bumped (AD-6): a document written before this
+   * field existed reads it as `null`, which is exactly what "no proposal yet"
+   * means.
+   */
+  readonly suggestion: TaskSuggestion | null;
 }
 
 /**
@@ -109,6 +127,7 @@ export function createTask(id: string, text: string): Task {
     priority: DEFAULT_PRIORITY,
     summary: null,
     completedAt: null,
+    suggestion: null,
   };
 }
 
@@ -137,6 +156,47 @@ function readNullableText(value: unknown): string | null | typeof UNREADABLE {
   if (value === undefined || value === null) return null;
   if (typeof value === 'string') return value;
   return UNREADABLE;
+}
+
+function readControlState(value: unknown): ControlState | typeof UNREADABLE {
+  return isControlState(value) ? value : UNREADABLE;
+}
+
+function readTagControl(value: unknown): Control<readonly Tag[]> | typeof UNREADABLE {
+  if (!isPlainObject(value)) return UNREADABLE;
+  const state = readControlState(value.state);
+  if (state === UNREADABLE || !Array.isArray(value.value)) return UNREADABLE;
+  const tags: Tag[] = [];
+  for (const tag of value.value as readonly unknown[]) {
+    if (!isTag(tag)) return UNREADABLE;
+    tags.push(tag);
+  }
+  return { value: tags, state };
+}
+
+function readPriorityControl(value: unknown): Control<Priority> | typeof UNREADABLE {
+  if (!isPlainObject(value)) return UNREADABLE;
+  const state = readControlState(value.state);
+  if (state === UNREADABLE || !isPriority(value.value)) return UNREADABLE;
+  return { value: value.value, state };
+}
+
+function readSummaryControl(value: unknown): Control<string> | typeof UNREADABLE {
+  if (!isPlainObject(value)) return UNREADABLE;
+  const state = readControlState(value.state);
+  if (state === UNREADABLE || typeof value.value !== 'string') return UNREADABLE;
+  return { value: value.value, state };
+}
+
+/** An absent/`null` `suggestion` reads as `null` (AD-6); a present one must validate whole. */
+function readNullableSuggestion(value: unknown): TaskSuggestion | null | typeof UNREADABLE {
+  if (value === undefined || value === null) return null;
+  if (!isPlainObject(value) || !isEngine(value.engine)) return UNREADABLE;
+  const tags = readTagControl(value.tags);
+  const priority = readPriorityControl(value.priority);
+  const summary = readSummaryControl(value.summary);
+  if (tags === UNREADABLE || priority === UNREADABLE || summary === UNREADABLE) return UNREADABLE;
+  return { engine: value.engine, tags, priority, summary };
 }
 
 function readTags(value: unknown): readonly string[] | typeof UNREADABLE {
@@ -180,12 +240,14 @@ export function validateTask(value: unknown): Task | null {
   const notes = readNullableText(value.notes);
   const summary = readNullableText(value.summary);
   const tags = readTags(value.tags);
+  const suggestion = readNullableSuggestion(value.suggestion);
   if (
     dueDate === UNREADABLE ||
     completedAt === UNREADABLE ||
     notes === UNREADABLE ||
     summary === UNREADABLE ||
-    tags === UNREADABLE
+    tags === UNREADABLE ||
+    suggestion === UNREADABLE
   ) {
     return null;
   }
@@ -193,7 +255,7 @@ export function validateTask(value: unknown): Task | null {
   // Rebuilt field by field rather than spread: a document carrying a
   // `completed` boolean from some future mistake must not survive the trip
   // through validation and become a second source of truth (AD-7).
-  return { id, text, dueDate, notes, tags, priority, summary, completedAt };
+  return { id, text, dueDate, notes, tags, priority, summary, completedAt, suggestion };
 }
 
 /**

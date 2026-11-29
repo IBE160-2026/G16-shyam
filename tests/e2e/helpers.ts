@@ -56,6 +56,11 @@ export function fixtureTask(index: number, overrides: Partial<SeedTask> = {}): S
     priority: 'medium',
     summary: null,
     completedAt: null,
+    // Explicit rather than absent: every Task the app itself re-serializes
+    // after Story 2.1 carries this field, `null` until a Suggestion exists —
+    // so an "expected after this mutation" object built from this factory
+    // matches the real written-back bytes without each call site repeating it.
+    suggestion: null,
     ...overrides,
   };
 }

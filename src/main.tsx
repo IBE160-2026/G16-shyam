@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { registerSW } from 'virtual:pwa-register';
 import { systemClock } from './adapters/system-clock';
 import { webIds } from './adapters/id';
 import { browserStorage, createTaskStorage } from './adapters/local-storage';
@@ -13,6 +14,22 @@ import { Today } from './ui/today/Today';
 import { TaskDetail } from './ui/task-detail/TaskDetail';
 import { ErrorBoundary } from './ui/components/ErrorBoundary';
 import './ui/theme.css';
+
+/**
+ * Registers the generated service worker (AC 1, AC 2, AC 3).
+ *
+ * The one call this story adds, and the only path consistent with
+ * `script-src 'self'`: importing `registerSW` from the virtual module rather
+ * than letting the plugin inject a script of its own (`injectRegister: false`
+ * in `vite.config.ts`). `registerType: 'autoUpdate'` means there is nothing
+ * else to wire up here — no prompt, no reload button, no state read anywhere
+ * in the app — the new worker takes over and the next load serves from it.
+ *
+ * In `npm run dev` this resolves to a no-op: the plugin only generates and
+ * serves a worker during `vite build`/`vite preview`, so the call is safe to
+ * leave unconditional (AC 1's dev-server check stays unaffected by this story).
+ */
+registerSW();
 
 /**
  * The one composition root for the browser runtime.

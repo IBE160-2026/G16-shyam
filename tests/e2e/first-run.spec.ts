@@ -42,7 +42,7 @@ const COLOUR_PROPERTIES = [
 /** The policy the built artifact must carry, directive by directive. */
 const EXPECTED_CSP = {
   'default-src': ["'self'"],
-  'connect-src': ['https://api.anthropic.com'],
+  'connect-src': ["'self'", 'https://api.anthropic.com'],
   'script-src': ["'self'"],
   'style-src': ["'self'"],
   'font-src': ["'self'"],

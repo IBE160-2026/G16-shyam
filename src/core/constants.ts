@@ -43,3 +43,14 @@ export const TASK_SCHEMA_VERSION = 1;
  * truth for a value that is the same for every Task.
  */
 export const DEFAULT_RETENTION_DAYS = 30;
+
+/**
+ * How many characters a Rule Engine Summary may carry before it is cut back to
+ * the preceding word boundary (FR-7).
+ *
+ * No PRD number exists for this: FR-19's Fixture is written against whatever
+ * `core/rule-engine.ts` does, not the reverse. 80 is chosen as long enough to
+ * carry most captured sentences untouched while still being a visibly shorter
+ * restatement on the few that run on.
+ */
+export const SUMMARY_MAX_LENGTH = 80;

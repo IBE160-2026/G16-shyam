@@ -168,6 +168,12 @@ describe('capture', () => {
       priority: 'medium',
       summary: null,
       completedAt: null,
+      suggestion: {
+        engine: 'rule',
+        tags: { value: ['school'], state: 'open' },
+        priority: { value: 'high', state: 'open' },
+        summary: { value: 'Submit assignment in IBE160', state: 'open' },
+      },
     });
   });
 
@@ -231,6 +237,31 @@ describe('the date word, applied at capture (FR-23)', () => {
 
   it('refuses a whitespace-only sentence even when it carries a date word', () => {
     expect(captureTask(countingIds(), '  \t  ', MONDAY)).toBeNull();
+  });
+});
+
+describe('the Rule Engine proposal, attached at capture (Story 2.1)', () => {
+  it('attaches a Suggestion synchronously, every control open', () => {
+    const task = captureTask(countingIds(), 'Figure out the thing', MONDAY);
+    expect(task?.suggestion).toEqual({
+      engine: 'rule',
+      tags: { value: [], state: 'open' },
+      priority: { value: 'medium', state: 'open' },
+      summary: { value: 'Figure out the thing', state: 'open' },
+    });
+  });
+
+  it('strips the parsed due-date phrase out of the Summary, not the stored text', () => {
+    const task = captureTask(countingIds(), 'Submit assignment in IBE160 Friday', MONDAY);
+    expect(task?.text).toBe('Submit assignment in IBE160 Friday');
+    expect(task?.dueDate).toBe('2026-11-20');
+    expect(task?.suggestion?.summary.value).toBe('Submit assignment in IBE160');
+  });
+
+  it('gives the same Suggestion for the same text and reference date, every time', () => {
+    const once = captureTask(countingIds(), 'Submit assignment in IBE160 Friday', MONDAY);
+    const twice = captureTask(countingIds(), 'Submit assignment in IBE160 Friday', MONDAY);
+    expect(once?.suggestion).toEqual(twice?.suggestion);
   });
 });
 
@@ -692,12 +723,15 @@ describe('the capture path is synchronous', () => {
   const CAPTURE_PATH = [
     join('app', 'store.tsx'),
     join('app', 'router.ts'),
+    join('app', 'suggestion-service.ts'),
     join('core', 'date-words.ts'),
     join('core', 'tokenize.ts'),
     join('core', 'selectors.ts'),
     join('core', 'localdate.ts'),
     join('core', 'constants.ts'),
     join('core', 'task.ts'),
+    join('core', 'rule-engine.ts'),
+    join('core', 'suggestion.ts'),
     join('adapters', 'local-storage.ts'),
     join('adapters', 'id.ts'),
     join('ui', 'today', 'Capture.tsx'),

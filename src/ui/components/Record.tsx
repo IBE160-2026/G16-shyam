@@ -3,7 +3,9 @@ import { useCompleteTask, useUnCompleteTask } from '../../app/store';
 import { formatHeaderDate, type LocalDate } from '../../core/localdate';
 import { isCompleted } from '../../core/selectors';
 import type { Task } from '../../core/task';
+import type { TaskSuggestion } from '../../core/suggestion';
 import { labels } from '../labels';
+import { CoursePanel } from './CoursePanel';
 import { PriorityLadder } from './PriorityLadder';
 
 /**
@@ -46,11 +48,10 @@ import { PriorityLadder } from './PriorityLadder';
  * The row's height is unchanged at 46 px: the overlay is out of flow, and the
  * focus ring is an `outline`, which paints outside the box without resizing it.
  *
- * **The start triangle is always absent here.** It marks a Task with a course
- * being set or a control still open, and both of its sources arrive in Epic 2
- * (AD-7). The slot is rendered and reserved so the record's right edge does not
- * move when the triangle starts appearing — and it is empty, which is why
- * nothing on this surface is purple.
+ * **The start triangle and the course panel are Epic 2's** (AD-7, Story 2.1).
+ * The triangle marks a Task with a control still open; the panel is where
+ * those controls live. Both are absent until a Suggestion exists on the Task,
+ * which is also the one way either of them is ever purple.
  */
 
 /**
@@ -193,6 +194,32 @@ function DuePill({ dueDate }: { dueDate: LocalDate | null }) {
   );
 }
 
+/**
+ * Whether any of a Suggestion's three controls still needs the user's review
+ * (FR-10, AD-7) — the one question the start triangle answers.
+ */
+function hasOpenControl(suggestion: TaskSuggestion): boolean {
+  return (
+    suggestion.tags.state === 'open' ||
+    suggestion.priority.state === 'open' ||
+    suggestion.summary.state === 'open'
+  );
+}
+
+/**
+ * The outlined equilateral triangle that marks an open course (DESIGN.md
+ * Shapes) — orienteering's start marker, drawn only while `hasOpenControl` is
+ * true. Decorative: the fact itself is carried by the course panel it sits
+ * beside, which is never rendered without a word naming every state it holds.
+ */
+function StartTriangle() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 11 10" className="h-[10px] w-[11px] text-proposed">
+      <polygon points="0,0 11,5 0,10" fill="none" stroke="currentColor" strokeWidth="1.2" />
+    </svg>
+  );
+}
+
 export interface RecordProps {
   task: Task;
 }
@@ -217,90 +244,118 @@ export function Record({ task }: RecordProps) {
   // with a line through it. Two renderings of one state, never the ink alone
   // (UX-DR20), and the tick is the first of them.
   const completed = isCompleted(task);
+  const triangleOpen = task.suggestion !== null && hasOpenControl(task.suggestion);
 
   return (
     <li
-      data-record={task.id}
-      // 46 px on the phone, and 46 px on the desktop too in this story: the
-      // dense 24 px table row and the two-column mosaic arrive with the bands
-      // in Epic 3. One hairline `rule` separator beneath, never a card edge.
-      //
-      // `relative` is what the overlay anchor below is positioned against: it
-      // makes the whole row the pointer target without the row itself becoming
-      // the link. Absolute positioning takes the overlay out of flow, so the
-      // 46 px is unchanged by it.
-      className="relative flex h-record-height-mobile items-start gap-group-gap-min border-b border-rule pt-[2px]"
+      // The row stacks above the course panel on the phone and sits beside it
+      // at 1280 px (AC 8, DESIGN.md Components), so the row's own box below is
+      // what the overlay anchors against — this element only arranges the two
+      // and carries the one hairline `rule` separator, never a card edge.
+      className="flex flex-col border-b border-rule xl:flex-row"
     >
-      {/*
-        The row-sized target that opens Task detail, named by the sentence.
-        First in source order so it is also first in tab order: a reader reaches
-        the Task before its parts, which is the order the row is read in.
-      */}
-      <a
-        data-slot="open"
-        href={formatRoute({ kind: 'task', id: task.id })}
-        aria-labelledby={sentenceId}
-        className="absolute inset-0 outline-offset-[-2px] outline-ink focus-visible:outline-2"
-      />
-
-      <CompletionCheckbox task={task} />
-
-      <div className="flex min-w-0 flex-1 flex-col gap-[4px]">
+      <div
+        data-record={task.id}
+        // 46 px on the phone, and 46 px on the desktop too in this story: the
+        // dense 24 px table row and the two-column mosaic arrive with the bands
+        // in Epic 3. `data-record` lives on this box rather than the `<li>`
+        // above, so every caller measuring "the record" still measures exactly
+        // the 46 px row and not the row plus whatever the course panel adds
+        // beneath or beside it.
+        //
+        // `relative` is what the overlay anchor below is positioned against: it
+        // makes the whole row the pointer target without the row itself becoming
+        // the link. Absolute positioning takes the overlay out of flow, so the
+        // 46 px is unchanged by it.
+        // `shrink-0` on mobile, not `flex-1`: the outer `<li>` is `flex-col`
+        // there, so `flex-1`'s `flex-basis: 0` would override this `height`
+        // as the main-axis sizing hint and the row would collapse below
+        // 46 px. At `xl:` the outer `<li>` is `flex-row`, where height is the
+        // cross axis and `flex-1` only grows the row horizontally to fill
+        // what the course panel's fixed width leaves — safe there.
+        className="relative flex h-record-height-mobile shrink-0 items-start gap-group-gap-min pt-[2px] xl:flex-1"
+      >
         {/*
-          The sentence, in Archivo — the user's own words, so body type and
-          terrain ink. Truncated rather than wrapped: the record is a fixed
-          46 px pitch, and a second line would either break the pitch or
-          overflow it. Truncating costs the reader nothing now that the whole
-          sentence is one tap away: the overlay above is what opens Task detail,
-          which renders the text in full and is where a long one is meant to be
-          read.
+          The row-sized target that opens Task detail, named by the sentence.
+          First in source order so it is also first in tab order: a reader reaches
+          the Task before its parts, which is the order the row is read in.
         */}
-        <p
-          id={sentenceId}
-          data-slot="sentence"
-          data-completed={String(completed)}
-          className={`truncate font-family-body font-body text-body leading-[13px] ${
-            completed ? 'text-ink-secondary line-through' : 'text-ink'
-          }`}
-        >
-          {task.text}
-        </p>
+        <a
+          data-slot="open"
+          href={formatRoute({ kind: 'task', id: task.id })}
+          aria-labelledby={sentenceId}
+          className="absolute inset-0 outline-offset-[-2px] outline-ink focus-visible:outline-2"
+        />
 
-        <div className="flex items-center gap-[8px]">
+        <CompletionCheckbox task={task} />
+
+        <div className="flex min-w-0 flex-1 flex-col gap-[4px]">
           {/*
-            The tag patch area. With no Tags it names the absence in apparatus
-            type rather than drawing an empty patch: a Task that earned no Tag
-            is a valid outcome, never an empty state or a prompt (UX-DR21), and
-            `attention-pale` is the patch ground for a Tag that exists. Tags
-            are proposed in Epic 2 and added by hand in Story 1.5.
+            The sentence, in Archivo — the user's own words, so body type and
+            terrain ink. Truncated rather than wrapped: the record is a fixed
+            46 px pitch, and a second line would either break the pitch or
+            overflow it. Truncating costs the reader nothing now that the whole
+            sentence is one tap away: the overlay above is what opens Task detail,
+            which renders the text in full and is where a long one is meant to be
+            read.
           */}
-          <span
-            data-slot="tag-patch"
-            data-tags={task.tags.length}
-            className="shrink-0 font-family-apparatus font-apparatus text-apparatus uppercase tracking-apparatus-min text-ink-secondary"
+          <p
+            id={sentenceId}
+            data-slot="sentence"
+            data-completed={String(completed)}
+            className={`truncate font-family-body font-body text-body leading-[13px] ${
+              completed ? 'text-ink-secondary line-through' : 'text-ink'
+            }`}
           >
-            {labels.record.noTag}
-          </span>
+            {task.text}
+          </p>
 
-          <PriorityLadder priority={task.priority} />
+          <div className="flex items-center gap-[8px]">
+            {/*
+              The tag patch area. With no Tags it names the absence in apparatus
+              type rather than drawing an empty patch: a Task that earned no Tag
+              is a valid outcome, never an empty state or a prompt (UX-DR21), and
+              `attention-pale` is the patch ground for a Tag that exists. Tags
+              are proposed in Epic 2 and added by hand in Story 1.5.
+            */}
+            <span
+              data-slot="tag-patch"
+              data-tags={task.tags.length}
+              className="shrink-0 font-family-apparatus font-apparatus text-apparatus uppercase tracking-apparatus-min text-ink-secondary"
+            >
+              {labels.record.noTag}
+            </span>
 
-          <DuePill dueDate={task.dueDate} />
+            <PriorityLadder priority={task.priority} />
+
+            <DuePill dueDate={task.dueDate} />
+          </div>
         </div>
+
+        {/*
+          The start triangle slot. It reserves the right edge's width so the
+          record does not reflow whether a control is open or not, and it is
+          the one place on a record that is ever allowed to be purple — empty
+          and absent otherwise, which is what keeps the surface's purple
+          reservation total (DESIGN.md Shapes, AD-7).
+        */}
+        <span
+          data-slot="start-triangle"
+          data-open={String(triangleOpen)}
+          aria-hidden="true"
+          className="mt-[1px] h-[10px] w-[11px] shrink-0"
+        >
+          {triangleOpen ? <StartTriangle /> : null}
+        </span>
       </div>
 
       {/*
-        The start triangle slot, held open and false. It reserves the right
-        edge's width so the record does not reflow when Epic 2 starts drawing
-        the triangle, and it is the one place on a record that is ever allowed
-        to be purple — which is why it being empty is what keeps the surface's
-        purple reservation total.
+        The course panel, mounted below the row on the phone and beside it at
+        1280 px whenever a Suggestion exists (AC 1, AC 8, Boundaries). No
+        Punch/Edit/Strike behaviour yet — Stories 2.3/2.4 — so every control
+        it holds renders `open` and does nothing when pressed.
       */}
-      <span
-        data-slot="start-triangle"
-        data-open="false"
-        aria-hidden="true"
-        className="mt-[1px] h-[10px] w-[11px] shrink-0"
-      />
+      {task.suggestion !== null ? <CoursePanel suggestion={task.suggestion} /> : null}
     </li>
   );
 }

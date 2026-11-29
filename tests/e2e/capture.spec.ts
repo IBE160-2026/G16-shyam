@@ -73,26 +73,36 @@ test.describe('capture', () => {
     await expect(field).toHaveValue('');
   });
 
-  test('keeps focus in the field across the very first capture', async ({ page }) => {
+  test('moves focus into the arriving proposal rather than losing it, across the very first capture', async ({
+    page,
+  }) => {
     await page.goto('/');
 
     // The first capture is the one that swaps first run for the populated
     // surface. If the field were rendered inside each arm of that branch, React
-    // would unmount the input the user had just typed into: the caret would
-    // land on `body` and a phone keyboard would close between Task one and
-    // Task two. The field is rendered once, above the branch, for this reason.
+    // would unmount the input the user had just typed into and focus would fall
+    // through to `body` — the regression this guards against. Since Story 2.1,
+    // a capture that produces a reviewable proposal intentionally moves focus
+    // into it instead (AC 10, Boundaries: "focus moves to control 1 (Tags) when
+    // the panel first renders"), so the assertion here is that focus lands on a
+    // real control inside the course panel — never on `body`.
     await capture(page, SENTENCE);
     await expect(page.locator('[data-record]')).toHaveCount(1);
 
-    const field = page.locator('[data-capture="field"]');
-    await expect(field, 'focus left the field on the first capture').toBeFocused();
-    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('INPUT');
+    const firstControl = page.locator('[data-slot="course-panel"] [data-control="1"]');
+    await expect(
+      firstControl,
+      'focus fell through to document.body on the first capture',
+    ).toBeFocused();
 
-    // And the second capture — where no branch is crossed — keeps it too, so
-    // the assertion above is about the switch rather than about focus at all.
+    // The field itself was never unmounted — clicking back into it and
+    // capturing again works exactly the same way a second time, where no
+    // first-run/populated branch is crossed.
+    const field = page.locator('[data-capture="field"]');
+    await field.click();
     await capture(page, 'Pay rent');
     await expect(page.locator('[data-record]')).toHaveCount(2);
-    await expect(field).toBeFocused();
+    await expect(page.locator('[data-slot="course-panel"] [data-control="1"]').first()).toBeFocused();
   });
 
   test('carries the wording across the breakpoint within one page', async ({ page }) => {
@@ -147,12 +157,15 @@ test.describe('capture', () => {
     expect(task?.completedAt).toBeNull();
     expect(typeof task?.id).toBe('string');
     // Nothing derived is stored: no `completed`, no `archived` (AD-7).
+    // `suggestion` is the one addition since Story 2.1 — the Rule Engine's
+    // proposal, attached at capture (Epic 2).
     expect(Object.keys(task ?? {}).sort()).toEqual([
       'completedAt',
       'dueDate',
       'id',
       'notes',
       'priority',
+      'suggestion',
       'summary',
       'tags',
       'text',
@@ -592,10 +605,12 @@ test.describe('the record', () => {
     await expect(pill.locator('[aria-hidden="true"]')).toHaveText(labels.record.noDueDate);
     await expect(pill).toHaveCSS('border-top-width', '0px');
 
-    // The start triangle slot: present, reserved, and false. Epic 2 wires it.
+    // The start triangle: present, reserved, and open — `SENTENCE` matches
+    // FR-7's `school` and `high` keywords, so capture produces a Suggestion
+    // with all three controls still unreviewed (Story 2.1, AC 1).
     const triangle = record.locator('[data-slot="start-triangle"]');
-    await expect(triangle).toHaveAttribute('data-open', 'false');
-    expect(await triangle.innerHTML()).toBe('');
+    await expect(triangle).toHaveAttribute('data-open', 'true');
+    expect(await triangle.innerHTML()).not.toBe('');
   });
 
   test('fills the ladder to each level, and names it', async ({ page }) => {
@@ -879,14 +894,18 @@ test.describe('the record', () => {
     await expect(record).toHaveCSS('height', '46px');
   });
 
-  test('renders nothing purple', async ({ page }) => {
+  test('reserves purple for the course panel alone (Story 2.1)', async ({ page }) => {
     await page.goto('/');
     await capture(page, SENTENCE);
     await expect(page.locator('[data-record]')).toHaveCount(1);
 
-    // Purple means a proposal awaiting the user and nothing else, anywhere.
-    // Proposals arrive in Epic 2, and the start triangle slot is empty, so the
-    // reservation is still total on a populated Today.
+    // Purple means a proposal awaiting the user, and nothing else, anywhere
+    // (DESIGN.md Do's and Don'ts). Every capture now produces a Suggestion
+    // (Story 2.1), so the course panel is purple on purpose, and so is the
+    // start triangle beside it — DESIGN.md names it the one other place on a
+    // record that is ever allowed to be purple. This asserts the reservation
+    // holds its new, accurate shape: purple appears only inside those two,
+    // never outside them.
     //
     // The two purples are read off `:root` rather than spelled here. Writing
     // them as literals would put the palette in a second place, outside
@@ -917,6 +936,9 @@ test.describe('the record', () => {
       ];
       const hits: string[] = [];
       for (const element of document.querySelectorAll('*')) {
+        if (element.closest('[data-slot="course-panel"], [data-slot="start-triangle"]') !== null) {
+          continue;
+        }
         for (const pseudo of [null, '::before', '::after']) {
           const style = getComputedStyle(element, pseudo);
           for (const property of properties) {
@@ -932,6 +954,117 @@ test.describe('the record', () => {
       return hits;
     });
     expect(purple).toEqual([]);
+
+    // And the course panel itself does carry it — the reservation is for the
+    // panel, not an accidental absence of purple everywhere.
+    await expect(page.locator('[data-slot="course-panel"]')).toHaveCSS(
+      'border-top-color',
+      await tokenColour(page, '--color-proposed'),
+    );
+  });
+});
+
+test.describe('the course panel (Story 2.1)', () => {
+  test('renders three open controls and the engine chip, below the row or beside it', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await capture(page, SENTENCE);
+
+    const panel = page.locator('[data-slot="course-panel"]');
+    await expect(panel).toBeVisible();
+
+    const controls = panel.locator('[data-slot="control"]');
+    await expect(controls).toHaveCount(3);
+    const states = await controls.evaluateAll((nodes) =>
+      nodes.map((node) => node.getAttribute('data-state')),
+    );
+    expect(states).toEqual(['open', 'open', 'open']);
+
+    const chip = panel.locator('[data-slot="engine-chip"]');
+    await expect(chip).toHaveAttribute('data-engine', 'rule');
+    await expect(chip).toContainText(labels.coursePanel.engine.rule);
+
+    // Below the row at 360 px, beside it at 1280 px (AC 8) — either way, never
+    // overlapping the record's own box, which is where its text is.
+    const record = page.locator('[data-record]');
+    const recordBox = await record.boundingBox();
+    const panelBox = await panel.boundingBox();
+    if (await isDesktop(page)) {
+      expect(panelBox?.x ?? 0).toBeGreaterThanOrEqual((recordBox?.x ?? 0) + (recordBox?.width ?? 0) - 1);
+    } else {
+      expect(panelBox?.y ?? 0).toBeGreaterThanOrEqual((recordBox?.y ?? 0) + (recordBox?.height ?? 0) - 1);
+    }
+
+    await expectNoHorizontalScroll(page);
+  });
+
+  test('moves focus to control 1 (Tags) the moment the panel renders (AC 10)', async ({ page }) => {
+    await page.goto('/');
+    await capture(page, SENTENCE);
+
+    const firstControl = page.locator('[data-slot="course-panel"] [data-control="1"]');
+    await expect(firstControl).toBeFocused();
+    await expect(firstControl).toHaveAccessibleName(`1. ${labels.coursePanel.controls.tags}`);
+  });
+
+  test('still proposes and renders with no keyword match at all (AC 4)', async ({ page }) => {
+    await page.goto('/');
+    await capture(page, 'Figure out the thing');
+
+    const panel = page.locator('[data-slot="course-panel"]');
+    await expect(panel).toBeVisible();
+    await expect(panel.locator('[data-slot="control"]')).toHaveCount(3);
+    // An ordinary proposal, never a failure, empty state or prompt.
+    await expect(page.locator('[role="alert"], [role="status"]')).toHaveCount(0);
+  });
+
+  test('is produced with no API Key, no configuration and no network (AC 11)', async ({
+    page,
+    baseURL,
+  }) => {
+    const requests: string[] = [];
+    page.on('request', (request) => {
+      requests.push(request.url());
+    });
+
+    await page.goto('/');
+    // Offline from here on: the page itself is already loaded, so this proves
+    // what AC 11 actually asks — that producing and reviewing the Suggestion
+    // needs no network — without also asserting that the shell's own static
+    // assets load with no connection at all, which `offline-install.spec.ts`
+    // already covers.
+    await page.context().setOffline(true);
+    requests.length = 0;
+    await capture(page, SENTENCE);
+
+    await expect(page.locator('[data-slot="course-panel"]')).toBeVisible();
+    await expect(page.locator('[data-slot="course-panel"] [data-slot="control"]')).toHaveCount(3);
+
+    const origin = new URL(baseURL ?? '').origin;
+    const offOrigin = requests.filter((url) => new URL(url).origin !== origin);
+    expect(offOrigin, 'the Suggestion reached the network').toEqual([]);
+    await page.context().setOffline(false);
+  });
+
+  test('reports no axe-core violations with a proposal on screen, at both bound widths', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await capture(page, SENTENCE);
+    await expect(page.locator('[data-slot="course-panel"]')).toBeVisible();
+
+    expect(
+      await accessibilityViolations(page),
+      'axe-core is evidence, never a conformance claim',
+    ).toEqual([]);
+
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await expect(page.locator('[data-slot="course-panel"]')).toBeVisible();
+    expect(
+      await accessibilityViolations(page),
+      'axe-core is evidence, never a conformance claim',
+    ).toEqual([]);
   });
 });
 

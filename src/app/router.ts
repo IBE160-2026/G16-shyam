@@ -134,6 +134,34 @@ function canonicalHash(): string {
 }
 
 /**
+ * Replaces the current address with `route`, and tells the hook about it.
+ *
+ * **The one act in the product that writes the URL** (Story 1.7). Deleting the
+ * Task you are reading makes the address stale by the app's own doing, and
+ * `#/task/<a deleted id>` is the one hash this module has something truer to
+ * replace than what the user asked for. The standing rule above — leave an
+ * unknown hash exactly as typed — was written about an address the *user* chose;
+ * this one the app invalidated.
+ *
+ * **`replaceState`, never `pushState`.** A history entry would make Back return
+ * to a Task that no longer exists, and the entry count has to stay exactly as
+ * Story 1.4 left it: Back from Task detail reaches Today, Back from Today leaves
+ * the app.
+ *
+ * **The dispatched event is not decoration.** `replaceState` fires no
+ * `hashchange`, so `useRoute` would keep the hash it last read and the route
+ * hook would quietly disagree with the address bar. Nothing on screen would look
+ * wrong — `src/main.tsx` renders Today for an id no Task carries — which is
+ * exactly why it is handled on purpose: the event the browser does not send is
+ * sent here, and the one subscription in the product re-reads the address the
+ * way it does for every other change.
+ */
+export function replaceRoute(route: Route): void {
+  window.history.replaceState(null, '', formatRoute(route));
+  window.dispatchEvent(new HashChangeEvent('hashchange'));
+}
+
+/**
  * The current route, kept in step with the address bar.
  *
  * Shaped after `src/app/use-today.ts`, which is the precedent in this

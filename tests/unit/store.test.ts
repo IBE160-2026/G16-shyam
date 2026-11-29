@@ -110,20 +110,23 @@ const MONDAY = '2026-11-16';
 
 describe('the named actions', () => {
   it('has exactly the mutations the app can perform', () => {
-    // Four, one per act the app can carry out: capture (1.2), a field edit
-    // (1.5) and the two halves of completion (1.6). Deletion (1.7) adds its
-    // own rather than any of these widening into a generic `task/changed`.
+    // Five, one per act the app can carry out: capture (1.2), a field edit
+    // (1.5), the two halves of completion (1.6) and deletion (1.7). Deletion
+    // carries its own rather than any of these widening into a generic
+    // `task/changed`.
     const actions: Action[] = [
       { type: 'task/created', task: createTask('id-1', 'Pay rent') },
       { type: 'task/field-edited', id: 'id-1', edit: { priority: 'high' } },
       { type: 'task/completed', id: 'id-1', completedAt: MONDAY },
       { type: 'task/un-completed', id: 'id-1' },
+      { type: 'task/deleted', id: 'id-1' },
     ];
     expect(actions.map((action) => action.type)).toEqual([
       'task/created',
       'task/field-edited',
       'task/completed',
       'task/un-completed',
+      'task/deleted',
     ]);
   });
 
@@ -539,6 +542,131 @@ describe('task/completed and task/un-completed', () => {
     // capture that could not be stored still happened. The app stays usable in
     // memory for the session, and only Settings ever says otherwise (AD-6).
     expect(next.tasks[0]?.completedAt).toBe(MONDAY);
+    expect(next.writeFailure).toBe('quota-exceeded');
+  });
+});
+
+describe('task/deleted', () => {
+  /**
+   * FR-4's whole promise, as a state transition: one Task leaves the list, the
+   * rest do not move, and there is nothing left behind to restore from.
+   *
+   * Deletion is the one mutation with **nothing to validate** — no value to
+   * parse, no field to narrow, no date to resolve — so it needs no domain
+   * function and takes no reference date. Every assertion here is therefore
+   * identical on any day, in any zone, on any machine for the same reason as
+   * the rest of this file, and for one less reason than the others (NFR-10).
+   */
+  const first = createTask('id-1', 'Submit assignment in IBE160');
+  const second = createTask('id-2', 'Pay rent');
+  const third = createTask('id-3', 'Book the room');
+  const three: StoreState = {
+    tasks: [first, second, third],
+    readFailure: null,
+    writeFailure: null,
+  };
+
+  it('removes the named Task and no other', () => {
+    const next = reduce(three, { type: 'task/deleted', id: 'id-2' });
+    expect(next.tasks.map((task) => task.id)).toEqual(['id-1', 'id-3']);
+  });
+
+  it('leaves the survivors identical, by reference, and in order', () => {
+    const next = reduce(three, { type: 'task/deleted', id: 'id-2' });
+    // Not merely equal: the same objects. A reducer that rebuilt the survivors
+    // would re-render every remaining record for one deletion — and the order
+    // is a capture order, which removing a sibling does not change.
+    expect(next.tasks[0]).toBe(first);
+    expect(next.tasks[1]).toBe(third);
+  });
+
+  it('writes no flag, no tombstone and no second field', () => {
+    const next = reduce(three, { type: 'task/deleted', id: 'id-1' });
+    // There is no soft delete: the Task is absent, not marked. A `deletedAt`
+    // anywhere would be a Task the document still carries and some later list
+    // could still be made to show (AC 1, AC 2).
+    expect(next.tasks.some((task) => task.id === 'id-1')).toBe(false);
+    for (const task of next.tasks) {
+      expect(Object.keys(task)).toEqual(Object.keys(first));
+    }
+  });
+
+  it('deletes a completed Task like any other', () => {
+    const completed: Task = { ...first, completedAt: MONDAY };
+    const state: StoreState = { tasks: [completed, second], readFailure: null, writeFailure: null };
+    // Completion is neither a precondition for deletion nor a shield against
+    // it: the two acts are distinct, and Archive is not where a deleted Task
+    // goes (AC 2).
+    const next = reduce(state, { type: 'task/deleted', id: 'id-1' });
+    expect(next.tasks).toEqual([second]);
+  });
+
+  it('empties the list when the last Task is deleted', () => {
+    const one: StoreState = { tasks: [first], readFailure: null, writeFailure: null };
+    const next = reduce(one, { type: 'task/deleted', id: 'id-1' });
+    // Zero Tasks, and no flag recording that there once were any. The
+    // task document's schema has deliberately avoided a "has had a Task" field
+    // since Story 1.2, so Today renders first run again — the accepted reading,
+    // since `NOTHING ON FILE YET` is literally true of a list the user emptied.
+    expect(next.tasks).toEqual([]);
+    expect(Object.keys(next)).toEqual(['tasks', 'readFailure', 'writeFailure']);
+  });
+
+  it('is a no-op for an id no Task carries, down to the state object', () => {
+    // A surface outliving its Task — a second tab, a kept link, a double
+    // dispatch. Returning the identical state is what stops the persisting
+    // wrapper writing a document that did not move.
+    expect(reduce(three, { type: 'task/deleted', id: 'missing' })).toBe(three);
+    // Including the empty list, where a filter has nothing to compare.
+    expect(reduce(EMPTY, { type: 'task/deleted', id: 'id-1' })).toBe(EMPTY);
+  });
+
+  it('persists through the reducer, like every other mutation', () => {
+    const storage = recordingStorage([first, second, third]);
+    const reducer = createPersistingReducer(storage);
+    const next = reducer(three, { type: 'task/deleted', id: 'id-2' });
+
+    // One write, of the shorter document — AD-6's single writer, and the reason
+    // a reload cannot bring the Task back.
+    expect(storage.writes).toHaveLength(1);
+    expect(storage.writes[0]).toEqual([first, third]);
+    expect(next.writeFailure).toBeNull();
+  });
+
+  it('writes nothing at all for an id no Task carries', () => {
+    const storage = recordingStorage([first, second, third]);
+    const reducer = createPersistingReducer(storage);
+    reducer(three, { type: 'task/deleted', id: 'missing' });
+    expect(storage.writes).toEqual([]);
+  });
+
+  it('writes the same bytes twice for one action, which is what StrictMode needs', () => {
+    const storage = recordingStorage([first, second, third]);
+    const reducer = createPersistingReducer(storage);
+    const action: Action = { type: 'task/deleted', id: 'id-2' };
+
+    const once = reducer(three, action);
+    const twice = reducer(three, action);
+
+    expect(storage.writes).toHaveLength(2);
+    expect(storage.writes[0]).toEqual(storage.writes[1]);
+    expect(JSON.stringify(once)).toBe(JSON.stringify(twice));
+  });
+
+  it('keeps the Task deleted when the write is refused', () => {
+    const storage = recordingStorage([first, second]);
+    const reducer = createPersistingReducer(storage);
+    storage.failWrite = 'quota-exceeded';
+    const next = reducer(
+      { tasks: [first, second], readFailure: null, writeFailure: null },
+      { type: 'task/deleted', id: 'id-1' },
+    );
+    // The deletion happened, exactly as a capture that could not be stored
+    // still happened: the app stays usable in memory for the session, and only
+    // Settings ever says otherwise (AD-6, AC 5 of Story 1.2). The alternative —
+    // putting the Task back because the write failed — would make the list
+    // disagree with the screen for the rest of the session.
+    expect(next.tasks).toEqual([second]);
     expect(next.writeFailure).toBe('quota-exceeded');
   });
 });

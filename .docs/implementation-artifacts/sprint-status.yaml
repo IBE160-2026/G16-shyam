@@ -76,13 +76,13 @@ development_status:
   5-4-sm-2-is-verified-on-a-clean-machine: done
   epic-5-retrospective: optional
 
-  epic-6: in-progress
+  epic-6: done
   6-1-save-and-clear-my-own-api-key: done
   6-2-turn-on-cloud-suggestions-having-been-told-what-it-means: done
   6-3-the-model-engine-proposes-and-the-chip-says-so: done
   6-4-every-failure-is-silent-and-the-rule-engine-serves: done
   6-5-settings-explains-a-persistent-failure-and-only-settings: done
-  6-6-every-fallback-path-is-covered-by-mocked-tests: backlog
+  6-6-every-fallback-path-is-covered-by-mocked-tests: done
   epic-6-retrospective: optional
 
   epic-7: backlog

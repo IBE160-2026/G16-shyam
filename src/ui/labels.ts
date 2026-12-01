@@ -204,6 +204,12 @@ export const labels = {
       strike: 'Strike',
       apply: 'Apply',
       cancel: 'Cancel',
+      /**
+       * Undo, beside a control that was just punched or edited-and-applied
+       * (Story 2.4, AC 1, AC 2). Never offered beside a struck control — a
+       * strike clears the undo slot rather than filling it (Boundaries).
+       */
+      undo: 'Undo',
     },
     /**
      * The struck annotation, beside the outlined numeral and its diagonal

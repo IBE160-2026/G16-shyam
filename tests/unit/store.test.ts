@@ -98,7 +98,7 @@ function recordingStorage(initial: readonly Task[] = []): RecordingStorage {
   };
 }
 
-const EMPTY: StoreState = { tasks: [], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set() };
+const EMPTY: StoreState = { tasks: [], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null };
 
 /**
  * Monday 2026-11-16 — the reference date, passed in as the argument it is.
@@ -150,6 +150,7 @@ describe('the named actions', () => {
       readFailure: null,
       writeFailure: null,
       pendingSuggestionTaskIds: new Set(),
+      lastReview: null,
     };
     const after = reduce(before, { type: 'task/created', task: createTask('id-2', 'Study') });
 
@@ -332,7 +333,7 @@ describe('task/field-edited', () => {
    */
   const first = createTask('id-1', 'Submit assignment in IBE160');
   const second = createTask('id-2', 'Pay rent');
-  const both: StoreState = { tasks: [first, second], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set() };
+  const both: StoreState = { tasks: [first, second], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null };
 
   it('writes one field and leaves the other seven alone', () => {
     const next = reduce(both, {
@@ -379,14 +380,14 @@ describe('task/field-edited', () => {
 
   it('clears a nullable field rather than dropping it', () => {
     const dated: Task = { ...first, dueDate: '2026-11-20', notes: 'something', summary: 'a summary' };
-    const state: StoreState = { tasks: [dated], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set() };
+    const state: StoreState = { tasks: [dated], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null };
     for (const edit of [{ dueDate: null }, { notes: null }, { summary: null }] as const) {
       const next = reduce(state, { type: 'task/field-edited', id: 'id-1', edit });
       expect(next.tasks[0], JSON.stringify(edit)).toEqual({ ...dated, ...edit });
     }
     // Tags clear to the empty list, which is their absence (there is no null).
     const cleared = reduce(
-      { tasks: [{ ...first, tags: ['school'] }], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set() },
+      { tasks: [{ ...first, tags: ['school'] }], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null },
       { type: 'task/field-edited', id: 'id-1', edit: { tags: [] } },
     );
     expect(cleared.tasks[0]?.tags).toEqual([]);
@@ -419,7 +420,7 @@ describe('task/field-edited', () => {
     const reducer = createPersistingReducer(storage);
     storage.failWrite = 'quota-exceeded';
     const next = reducer(
-      { tasks: [first], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set() },
+      { tasks: [first], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null },
       { type: 'task/field-edited', id: 'id-1', edit: { priority: 'high' } },
     );
     // An edit that could not be stored still happened, exactly as a capture
@@ -443,7 +444,7 @@ describe('task/completed and task/un-completed', () => {
    */
   const first = createTask('id-1', 'Submit assignment in IBE160');
   const second = createTask('id-2', 'Pay rent');
-  const both: StoreState = { tasks: [first, second], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set() };
+  const both: StoreState = { tasks: [first, second], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null };
 
   /** The same Task with every other field set, so "only `completedAt`" has something to prove. */
   const full: Task = {
@@ -464,7 +465,7 @@ describe('task/completed and task/un-completed', () => {
   });
 
   it('stamps it on a Task with every other field set, and only it', () => {
-    const state: StoreState = { tasks: [full], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set() };
+    const state: StoreState = { tasks: [full], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null };
     const next = reduce(state, { type: 'task/completed', id: 'id-1', completedAt: MONDAY });
     expect(next.tasks[0]).toEqual({ ...full, completedAt: MONDAY });
   });
@@ -568,7 +569,7 @@ describe('task/completed and task/un-completed', () => {
     const reducer = createPersistingReducer(storage);
     storage.failWrite = 'quota-exceeded';
     const next = reducer(
-      { tasks: [first], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set() },
+      { tasks: [first], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null },
       { type: 'task/completed', id: 'id-1', completedAt: MONDAY },
     );
     // A completion that could not be stored still happened, exactly as a
@@ -598,6 +599,7 @@ describe('task/deleted', () => {
     readFailure: null,
     writeFailure: null,
     pendingSuggestionTaskIds: new Set(),
+    lastReview: null,
   };
 
   it('removes the named Task and no other', () => {
@@ -627,7 +629,7 @@ describe('task/deleted', () => {
 
   it('deletes a completed Task like any other', () => {
     const completed: Task = { ...first, completedAt: MONDAY };
-    const state: StoreState = { tasks: [completed, second], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set() };
+    const state: StoreState = { tasks: [completed, second], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null };
     // Completion is neither a precondition for deletion nor a shield against
     // it: the two acts are distinct, and Archive is not where a deleted Task
     // goes (AC 2).
@@ -636,7 +638,7 @@ describe('task/deleted', () => {
   });
 
   it('empties the list when the last Task is deleted', () => {
-    const one: StoreState = { tasks: [first], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set() };
+    const one: StoreState = { tasks: [first], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null };
     const next = reduce(one, { type: 'task/deleted', id: 'id-1' });
     // Zero Tasks, and no flag recording that there once were any. The
     // task document's schema has deliberately avoided a "has had a Task" field
@@ -648,6 +650,7 @@ describe('task/deleted', () => {
       'readFailure',
       'writeFailure',
       'pendingSuggestionTaskIds',
+      'lastReview',
     ]);
   });
 
@@ -697,7 +700,7 @@ describe('task/deleted', () => {
     const reducer = createPersistingReducer(storage);
     storage.failWrite = 'quota-exceeded';
     const next = reducer(
-      { tasks: [first, second], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set() },
+      { tasks: [first, second], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null },
       { type: 'task/deleted', id: 'id-1' },
     );
     // The deletion happened, exactly as a capture that could not be stored
@@ -724,6 +727,7 @@ describe('suggestion/requested and suggestion/arrived (Story 2.2)', () => {
     readFailure: null,
     writeFailure: null,
     pendingSuggestionTaskIds: new Set(),
+    lastReview: null,
   };
 
   it('adds the id and shows no other change', () => {
@@ -789,6 +793,7 @@ describe('punch, edit-and-apply and strike one control (Story 2.3)', () => {
     readFailure: null,
     writeFailure: null,
     pendingSuggestionTaskIds: new Set(),
+    lastReview: null,
   };
 
   it('punch writes the proposed value and punches that control alone (AC 1)', () => {
@@ -833,7 +838,13 @@ describe('punch, edit-and-apply and strike one control (Story 2.3)', () => {
   });
 
   it('is a no-op, down to the state object, for a control that already resolved', () => {
-    const punched = reduce(both, { type: 'suggestion/control-punched', id: 'id-1', control: 'tags' });
+    // `lastReview` is orthogonal to this test and is covered on its own
+    // terms below (Story 2.4) — a fresh punch always sets it, which would
+    // make every one of these actions clear it and so return a *new* object
+    // even though `tasks` never moves. Neutralising it here keeps this test
+    // about what it has always been about: no Task field, and no state
+    // object, moves for an already-resolved control.
+    const punched = { ...reduce(both, { type: 'suggestion/control-punched', id: 'id-1', control: 'tags' }), lastReview: null };
     const onPunchedTags: Action[] = [
       { type: 'suggestion/control-punched', id: 'id-1', control: 'tags' },
       { type: 'suggestion/control-edited', id: 'id-1', control: 'tags', value: ['work'] },
@@ -871,6 +882,7 @@ describe('punch, edit-and-apply and strike one control (Story 2.3)', () => {
       readFailure: null,
       writeFailure: null,
       pendingSuggestionTaskIds: new Set(),
+      lastReview: null,
     };
     const actions: Action[] = [
       { type: 'suggestion/control-punched', id: 'id-2', control: 'tags' },
@@ -920,6 +932,171 @@ describe('punch, edit-and-apply and strike one control (Story 2.3)', () => {
     expect(storage.writes).toHaveLength(1);
     expect(storage.writes[0]?.[0]?.suggestion?.tags.state).toBe('punched');
     expect(next.writeFailure).toBeNull();
+  });
+});
+
+describe('undo one accepted control (Story 2.4)', () => {
+  /**
+   * The I/O matrix: punch and edit-and-apply each set `lastReview` to one
+   * snapshot; strike and every other action clear it; undo restores both
+   * halves of the accept it names and reopens the control; and the slot is
+   * a no-op with nothing pending (AC 1, AC 3, AC 4, AC 5).
+   */
+  const suggestion: TaskSuggestion = {
+    engine: 'rule',
+    tags: { value: ['school'], state: 'open' },
+    priority: { value: 'high', state: 'open' },
+    summary: { value: 'Submit assignment', state: 'open' },
+  };
+  const withSuggestion: Task = { ...createTask('id-1', 'Submit assignment in IBE160'), suggestion };
+  const second = createTask('id-2', 'Pay rent');
+  const both: StoreState = {
+    tasks: [withSuggestion, second],
+    readFailure: null,
+    writeFailure: null,
+    pendingSuggestionTaskIds: new Set(),
+    lastReview: null,
+  };
+
+  it("punch sets the slot to the field's old value and the proposal", () => {
+    const next = reduce(both, { type: 'suggestion/control-punched', id: 'id-1', control: 'tags' });
+    // The field held `[]` (the default) and the control already held the
+    // proposal `['school']`, unchanged by punching it in — the two differ in
+    // kind, exactly as the Design Notes describe.
+    expect(next.lastReview).toEqual({
+      taskId: 'id-1',
+      snapshots: [{ control: 'tags', priorFieldValue: [], priorControlValue: ['school'] }],
+    });
+  });
+
+  it("edit sets the slot to the field's old value and the *original* proposal, not the applied value", () => {
+    const next = reduce(both, {
+      type: 'suggestion/control-edited',
+      id: 'id-1',
+      control: 'priority',
+      value: 'low',
+    });
+    expect(next.tasks[0]?.priority).toBe('low');
+    expect(next.lastReview).toEqual({
+      taskId: 'id-1',
+      snapshots: [{ control: 'priority', priorFieldValue: 'medium', priorControlValue: 'high' }],
+    });
+  });
+
+  it('strike clears the slot and behaves exactly as Story 2.3 otherwise (AC 3)', () => {
+    const punched = reduce(both, { type: 'suggestion/control-punched', id: 'id-1', control: 'tags' });
+    expect(punched.lastReview).not.toBeNull();
+
+    const struck = reduce(punched, { type: 'suggestion/control-struck', id: 'id-1', control: 'summary' });
+    expect(struck.lastReview).toBeNull();
+    // No field written: strike writes no Task field (AC 3 of Story 2.3).
+    expect(struck.tasks[0]?.summary).toBeNull();
+    expect(struck.tasks[0]?.suggestion?.summary).toEqual({ value: 'Submit assignment', state: 'struck' });
+  });
+
+  it('never sets the slot by striking', () => {
+    const struck = reduce(both, { type: 'suggestion/control-struck', id: 'id-1', control: 'summary' });
+    expect(struck.lastReview).toBeNull();
+  });
+
+  it('undo restores both the field and the control, and reopens it (AC 1)', () => {
+    const punched = reduce(both, { type: 'suggestion/control-punched', id: 'id-1', control: 'tags' });
+    expect(punched.tasks[0]?.tags).toEqual(['school']);
+
+    const undone = reduce(punched, { type: 'suggestion/control-undo' });
+    expect(undone.tasks[0]?.tags).toEqual([]);
+    expect(undone.tasks[0]?.suggestion?.tags).toEqual({ value: ['school'], state: 'open' });
+    expect(undone.lastReview).toBeNull();
+
+    // Every other control and field, untouched throughout.
+    expect(undone.tasks[0]?.suggestion?.priority).toEqual({ value: 'high', state: 'open' });
+    expect(undone.tasks[0]?.suggestion?.summary).toEqual({ value: 'Submit assignment', state: 'open' });
+    expect(undone.tasks[1]).toBe(second);
+  });
+
+  it('punch and undo on Summary restores the field to null and the control to open', () => {
+    // Tags and Priority are both covered above; Summary is the one control
+    // whose field starts `null` rather than a default value typed like the
+    // proposal, which is worth its own round trip.
+    const punched = reduce(both, { type: 'suggestion/control-punched', id: 'id-1', control: 'summary' });
+    expect(punched.tasks[0]?.summary).toBe('Submit assignment');
+    expect(punched.lastReview).toEqual({
+      taskId: 'id-1',
+      snapshots: [{ control: 'summary', priorFieldValue: null, priorControlValue: 'Submit assignment' }],
+    });
+
+    const undone = reduce(punched, { type: 'suggestion/control-undo' });
+    expect(undone.tasks[0]?.summary).toBeNull();
+    expect(undone.tasks[0]?.suggestion?.summary).toEqual({ value: 'Submit assignment', state: 'open' });
+    expect(undone.lastReview).toBeNull();
+  });
+
+  it('undo after an edit restores the original proposal, not the rejected edit', () => {
+    const edited = reduce(both, {
+      type: 'suggestion/control-edited',
+      id: 'id-1',
+      control: 'priority',
+      value: 'low',
+    });
+    const undone = reduce(edited, { type: 'suggestion/control-undo' });
+    // Back to the field's pre-edit value and the control's *original*
+    // proposal — not the value the user had just applied (Design Notes).
+    expect(undone.tasks[0]?.priority).toBe('medium');
+    expect(undone.tasks[0]?.suggestion?.priority).toEqual({ value: 'high', state: 'open' });
+  });
+
+  it('is a no-op, down to the identical state object, with nothing pending', () => {
+    expect(reduce(both, { type: 'suggestion/control-undo' })).toBe(both);
+  });
+
+  it('clears the slot even when the named Task is gone, and touches no Task', () => {
+    // The matrix's own scenario: `lastReview` names a `taskId` no Task
+    // carries, directly, rather than reached by first punching and then
+    // deleting (which clears the slot itself, on the deletion).
+    const orphaned: StoreState = {
+      ...both,
+      lastReview: {
+        taskId: 'missing',
+        snapshots: [{ control: 'tags', priorFieldValue: [], priorControlValue: ['school'] }],
+      },
+    };
+    const undone = reduce(orphaned, { type: 'suggestion/control-undo' });
+    expect(undone.lastReview).toBeNull();
+    expect(undone.tasks).toBe(orphaned.tasks);
+  });
+
+  it('a no-op accept still clears the slot, even though tasks does not move', () => {
+    const punchedOnTags = reduce(both, { type: 'suggestion/control-punched', id: 'id-1', control: 'tags' });
+    expect(punchedOnTags.lastReview).not.toBeNull();
+    // Tags already resolved — punching it again writes nothing, but the
+    // slot still clears: no exception is carved out for "but nothing else
+    // happened" (AC 3).
+    const next = reduce(punchedOnTags, { type: 'suggestion/control-punched', id: 'id-1', control: 'tags' });
+    expect(next.tasks).toBe(punchedOnTags.tasks);
+    expect(next.lastReview).toBeNull();
+  });
+
+  it('an unrelated action clears the slot without otherwise changing behaviour', () => {
+    const punched = reduce(both, { type: 'suggestion/control-punched', id: 'id-1', control: 'tags' });
+    const next = reduce(punched, { type: 'task/created', task: createTask('id-3', 'Something new') });
+    expect(next.lastReview).toBeNull();
+    // `task/created`'s own behaviour, unaffected: newest first.
+    expect(next.tasks[0]?.id).toBe('id-3');
+  });
+
+  it('starts null on every load, same as a fresh session (AC 4)', () => {
+    expect(initialStoreState(recordingStorage([withSuggestion])).lastReview).toBeNull();
+  });
+
+  it('is never written to storage', () => {
+    const storage = recordingStorage([withSuggestion, second]);
+    const reducer = createPersistingReducer(storage);
+    reducer(both, { type: 'suggestion/control-punched', id: 'id-1', control: 'tags' });
+
+    expect(storage.writes).toHaveLength(1);
+    // `writeTasks` receives `tasks` alone (AD-6) — `lastReview` cannot appear
+    // in the document, because nothing ever hands it to the one writer.
+    expect(JSON.stringify(storage.writes[0])).not.toContain('lastReview');
   });
 });
 
@@ -1014,6 +1191,7 @@ describe('when storage will not take the write', () => {
       readFailure: 'unavailable',
       writeFailure: null,
       pendingSuggestionTaskIds: new Set(),
+      lastReview: null,
     });
 
     const ids = countingIds();
@@ -1052,6 +1230,7 @@ describe('the initial state', () => {
       readFailure: null,
       writeFailure: null,
       pendingSuggestionTaskIds: new Set(),
+      lastReview: null,
     });
   });
 
@@ -1067,6 +1246,7 @@ describe('the initial state', () => {
       readFailure: 'unreadable',
       writeFailure: null,
       pendingSuggestionTaskIds: new Set(),
+      lastReview: null,
     });
   });
 });

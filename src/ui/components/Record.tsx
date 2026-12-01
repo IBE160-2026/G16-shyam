@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { formatRoute } from '../../app/router';
-import { useCompleteTask, usePendingSuggestionIds, useUnCompleteTask } from '../../app/store';
+import { useCompleteTask, useLastReview, usePendingSuggestionIds, useUnCompleteTask } from '../../app/store';
 import { formatHeaderDate, type LocalDate } from '../../core/localdate';
 import { isCompleted } from '../../core/selectors';
 import type { Task } from '../../core/task';
@@ -256,7 +256,17 @@ export function Record({ task }: RecordProps) {
   // (UX-DR20), and the tick is the first of them.
   const completed = isCompleted(task);
   const pendingSuggestionIds = usePendingSuggestionIds();
-  const triangleOpen = hasActiveCourse(task, pendingSuggestionIds);
+
+  // Story 2.4: `lastReview` keeps both the triangle and the panel showing for
+  // as long as it still names this Task, even with every control resolved —
+  // which is exactly the case of punching (or editing) the *last* open
+  // control. Computed once, above both: the triangle is the course panel's
+  // own decorative marker (Record.tsx's doc comment on `StartTriangle`), so
+  // the two must agree on whether a course is still open here or the
+  // triangle would vanish in the same instant Undo appears.
+  const lastReview = useLastReview();
+  const isUndoableHere = lastReview !== null && lastReview.taskId === task.id;
+  const triangleOpen = hasActiveCourse(task, pendingSuggestionIds) || isUndoableHere;
 
   // Story 2.3, AC 6: the panel unmounts the instant the last control
   // resolves, and focus returns to the record's own focusable element — the
@@ -264,7 +274,14 @@ export function Record({ task }: RecordProps) {
   // below and the thing a `true -> false` edge is detected on; the previous
   // value lives in a ref rather than state because recording it is not
   // itself something this component needs to re-render for.
-  const hasOpen = task.suggestion !== null && hasOpenControl(task.suggestion);
+  //
+  // Story 2.4 adds `isUndoableHere`: without it, the panel would unmount in
+  // the same instant Undo is meant to appear and take focus, directly
+  // contradicting AC 2 (Design Notes). Once something else clears the slot
+  // with no control left open, this reads `false` again and AC 6's own
+  // unmount-and-return-focus fires — one action later than before, in that
+  // one case, and otherwise unchanged.
+  const hasOpen = task.suggestion !== null && (hasOpenControl(task.suggestion) || isUndoableHere);
   const sentenceOverlayRef = useRef<HTMLAnchorElement>(null);
   const previousHasOpenRef = useRef(hasOpen);
 

@@ -180,8 +180,11 @@ test.describe('punch, edit or strike one control', () => {
 
     // Punched, and no Punch/Edit/Strike button remains for it to act on
     // again — the control's own markup is the proof that nothing can reach it
-    // but the one action already taken (AC 4).
-    await expect(tagsControl.locator('button')).toHaveCount(0);
+    // but the one action already taken (AC 4). The one button now present is
+    // Story 2.4's Undo, offered for exactly this control's accept — not a
+    // second way to punch, edit or strike it again.
+    await expect(tagsControl.locator('button')).toHaveCount(1);
+    await expect(tagsControl.locator('[data-slot="undo"]')).toHaveCount(1);
 
     expect(await storedTags(page)).toEqual(['school']);
   });
@@ -198,13 +201,17 @@ test.describe('punch, edit or strike one control', () => {
 
     await panel.locator('[data-control="1"] [data-slot="punch"]').click();
     await expect(panel).toBeVisible();
-    await panel.locator('[data-control="2"] [data-slot="strike"]').click();
+    // Control 2 resolves by edit-and-apply, exercising all three acts across
+    // the three controls between them, with the *last* control resolving by
+    // **strike** — the one resolution that still clears Story 2.4's undo
+    // slot, so AC 6's instant unmount is exactly the one this test can still
+    // show undisturbed by that story (`course-panel.spec.ts`'s own 2.4 test
+    // covers the punch/edit case, where the panel now stays for Undo).
+    await panel.locator('[data-control="2"] [data-slot="edit"]').click();
+    await panel.locator('[data-control="2"] [data-slot="priority-toggle"][data-value="low"]').click();
+    await panel.locator('[data-control="2"] [data-slot="apply"]').click();
     await expect(panel).toBeVisible();
-    // The last control resolves, by edit-and-apply this time, so all three
-    // acts are exercised across the three controls between them.
-    await panel.locator('[data-control="3"] [data-slot="edit"]').click();
-    await panel.locator('[data-control="3"] [data-slot="summary-editor"]').fill('Submit assignment');
-    await panel.locator('[data-control="3"] [data-slot="apply"]').click();
+    await panel.locator('[data-control="3"] [data-slot="strike"]').click();
 
     // The panel is gone, not merely hidden.
     await expect(panel).toHaveCount(0);
@@ -213,14 +220,144 @@ test.describe('punch, edit or strike one control', () => {
     // sentence overlay — not on `body`.
     await expect(record.locator('[data-slot="open"]')).toBeFocused();
 
-    // Every field this story could write, did: Tags, Priority and Summary
-    // all carry a value now, and the Task is otherwise unaffected.
+    // Tags (punch) and Priority (edit-and-apply) both carry a written value;
+    // Summary (strike) writes no field at all — and the Task is otherwise
+    // unaffected.
     expect(await storedTags(page)).toEqual(['school']);
+    await expect(record.locator('[data-slot="priority"]')).toContainText(labels.record.priority.low);
     await expect(record.locator('[data-slot="sentence"]')).toHaveText(SENTENCE);
 
     expect(
       await accessibilityViolations(page),
       'axe-core is evidence, never a conformance claim',
     ).toEqual([]);
+  });
+});
+
+test.describe('undo the last accepted control (Story 2.4)', () => {
+  test('punch offers Undo in that control’s own block, focused immediately (AC 2)', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await capture(page, SENTENCE);
+
+    const panel = page.locator('[data-slot="course-panel"]');
+    const tagsControl = panel.locator('[data-control="1"]');
+    await tagsControl.locator('[data-slot="punch"]').click();
+
+    const undo = tagsControl.locator('[data-slot="undo"]');
+    await expect(undo).toBeVisible();
+    await expect(undo).toBeFocused();
+    // Only in Tags' own block — the siblings offer no Undo of their own.
+    await expect(panel.locator('[data-control="2"] [data-slot="undo"]')).toHaveCount(0);
+    await expect(panel.locator('[data-control="3"] [data-slot="undo"]')).toHaveCount(0);
+
+    expect(
+      await accessibilityViolations(page),
+      'axe-core is evidence, never a conformance claim',
+    ).toEqual([]);
+  });
+
+  test('clicking Undo reverts both the field and the control, and Undo disappears', async ({ page }) => {
+    await page.goto('/');
+    await capture(page, SENTENCE);
+
+    const panel = page.locator('[data-slot="course-panel"]');
+    const tagsControl = panel.locator('[data-control="1"]');
+    await tagsControl.locator('[data-slot="punch"]').click();
+    await expect(tagsControl).toHaveAttribute('data-state', 'punched');
+
+    await tagsControl.locator('[data-slot="undo"]').click();
+
+    // The control is `open` again, with its Punch/Edit/Strike buttons back
+    // and no Undo anywhere — and the reopened Punch button has taken focus,
+    // mirroring the punch/edit case's own "take focus immediately" (AC 2).
+    await expect(tagsControl).toHaveAttribute('data-state', 'open');
+    await expect(tagsControl.locator('[data-slot="undo"]')).toHaveCount(0);
+    const reopenedPunch = tagsControl.locator('[data-slot="punch"]');
+    await expect(reopenedPunch).toBeVisible();
+    await expect(reopenedPunch).toBeFocused();
+
+    // The Task field reverted too — back to no Tags written.
+    await expect(async () => {
+      expect(await storedTags(page)).toEqual([]);
+    }).toPass();
+  });
+
+  test('a different control resolving clears the first Undo (AC 3)', async ({ page }) => {
+    await page.goto('/');
+    await capture(page, SENTENCE);
+
+    const panel = page.locator('[data-slot="course-panel"]');
+    const tagsControl = panel.locator('[data-control="1"]');
+    const priorityControl = panel.locator('[data-control="2"]');
+
+    await tagsControl.locator('[data-slot="punch"]').click();
+    await expect(tagsControl.locator('[data-slot="undo"]')).toBeVisible();
+
+    await priorityControl.locator('[data-slot="strike"]').click();
+
+    // Any other action clears the slot, with no exception for "but nothing
+    // else happened": the first control's Undo is gone, even though Tags
+    // itself was not touched by this second action.
+    await expect(tagsControl.locator('[data-slot="undo"]')).toHaveCount(0);
+    await expect(tagsControl).toHaveAttribute('data-state', 'punched');
+  });
+
+  test('punching the last open control keeps the panel open with Undo focused, until some other action clears the slot', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await capture(page, SENTENCE);
+
+    const panel = page.locator('[data-slot="course-panel"]');
+    await panel.locator('[data-control="1"] [data-slot="punch"]').click();
+    await panel.locator('[data-control="2"] [data-slot="strike"]').click();
+
+    const summaryControl = panel.locator('[data-control="3"]');
+    // The last control still `open`, resolved by punch rather than strike.
+    await summaryControl.locator('[data-slot="punch"]').click();
+
+    // Read literally, Story 2.3's AC 6 would unmount the panel the instant
+    // the last control resolves — before Undo ever has anywhere to render.
+    // This story's AC 2 wins for this one instant instead (Design Notes):
+    // the panel is still here, and Undo has taken focus in Summary's own
+    // block.
+    await expect(panel).toBeVisible();
+    const undo = summaryControl.locator('[data-slot="undo"]');
+    await expect(undo).toBeVisible();
+    await expect(undo).toBeFocused();
+
+    expect(
+      await accessibilityViolations(page),
+      'axe-core is evidence, never a conformance claim',
+    ).toEqual([]);
+
+    const originalRecordId = await page.locator('[data-record]').first().getAttribute('data-record');
+
+    // Capturing a second Task is an action unrelated to the first: it
+    // clears the slot (AC 3), and with every control on the first Task
+    // already resolved, AC 6 now fires — one action later than the punch
+    // itself, exactly as the Design Notes describe, never carved out as an
+    // exception.
+    await capture(page, 'Something else entirely');
+
+    // Every record row, scoped to rows that actually carry one — excludes
+    // the chrome's own `<li>`s (the nav rail's destinations) so `hasNot`
+    // below cannot accidentally match one of those instead of the second
+    // Task's row.
+    const recordRows = page.locator('li').filter({ has: page.locator('[data-record]') });
+    const originalRecord = page.locator(`[data-record="${originalRecordId ?? ''}"]`);
+    const originalRow = recordRows.filter({ has: originalRecord });
+    await expect(originalRow.locator('[data-slot="course-panel"]')).toHaveCount(0);
+
+    // Focus returned to the first Task's own sentence overlay, not to
+    // `document.body` and not stolen by the newly captured second Task.
+    await expect(originalRecord.locator('[data-slot="open"]')).toBeFocused();
+
+    // The second Task's own panel is untouched — this is the first Task's
+    // story alone.
+    const secondRow = recordRows.filter({ hasNot: originalRecord });
+    await expect(secondRow.locator('[data-slot="course-panel"]')).toBeVisible();
   });
 });

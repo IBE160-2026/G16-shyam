@@ -188,6 +188,41 @@ export const labels = {
       rule: 'Rule Engine',
       model: 'Model Engine',
     },
+    /**
+     * Punch, Edit, Strike, Apply, Cancel — Story 2.3's five acts on one
+     * control.
+     *
+     * One word each, the app's own voice (apparatus type), never the
+     * control's name repeated: `aria-label`s below build `"Punch Tags"` and
+     * the rest by composing this word with `controls` above, so the two
+     * tables stay the single source for both halves of each name rather than
+     * five more strings spelling the combination out.
+     */
+    actions: {
+      punch: 'Punch',
+      edit: 'Edit',
+      strike: 'Strike',
+      apply: 'Apply',
+      cancel: 'Cancel',
+    },
+    /**
+     * The struck annotation, beside the outlined numeral and its diagonal
+     * line (AC 3, AC 4) — the word half of the same mark-plus-word split
+     * every other stateful record element uses (UX-DR20).
+     */
+    struck: 'Struck',
+    /**
+     * Edit's four Tag toggles, in `TAGS`' own order (FR-7) — the Rule
+     * Engine's whole vocabulary, and the one place this story lets a user
+     * choose among it rather than type one in (Boundaries, "not a freeform
+     * text field").
+     */
+    tags: {
+      school: 'SCHOOL',
+      group: 'GROUP',
+      work: 'WORK',
+      personal: 'PERSONAL',
+    },
   },
 
   /**

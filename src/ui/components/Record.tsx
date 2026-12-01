@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { formatRoute } from '../../app/router';
 import { useCompleteTask, usePendingSuggestionIds, useUnCompleteTask } from '../../app/store';
 import { formatHeaderDate, type LocalDate } from '../../core/localdate';
@@ -257,6 +258,23 @@ export function Record({ task }: RecordProps) {
   const pendingSuggestionIds = usePendingSuggestionIds();
   const triangleOpen = hasActiveCourse(task, pendingSuggestionIds);
 
+  // Story 2.3, AC 6: the panel unmounts the instant the last control
+  // resolves, and focus returns to the record's own focusable element — the
+  // sentence overlay — on that transition. `hasOpen` is the mount condition
+  // below and the thing a `true -> false` edge is detected on; the previous
+  // value lives in a ref rather than state because recording it is not
+  // itself something this component needs to re-render for.
+  const hasOpen = task.suggestion !== null && hasOpenControl(task.suggestion);
+  const sentenceOverlayRef = useRef<HTMLAnchorElement>(null);
+  const previousHasOpenRef = useRef(hasOpen);
+
+  useEffect(() => {
+    if (previousHasOpenRef.current && !hasOpen) {
+      sentenceOverlayRef.current?.focus();
+    }
+    previousHasOpenRef.current = hasOpen;
+  }, [hasOpen]);
+
   return (
     <li
       // The row stacks above the course panel on the phone and sits beside it
@@ -292,6 +310,7 @@ export function Record({ task }: RecordProps) {
           the Task before its parts, which is the order the row is read in.
         */}
         <a
+          ref={sentenceOverlayRef}
           data-slot="open"
           href={formatRoute({ kind: 'task', id: task.id })}
           aria-labelledby={sentenceId}
@@ -362,11 +381,14 @@ export function Record({ task }: RecordProps) {
 
       {/*
         The course panel, mounted below the row on the phone and beside it at
-        1280 px whenever a Suggestion exists (AC 1, AC 8, Boundaries). No
-        Punch/Edit/Strike behaviour yet — Stories 2.3/2.4 — so every control
-        it holds renders `open` and does nothing when pressed.
+        1280 px while any control is still open (AC 1, AC 8, Boundaries). Once
+        every control has resolved — punched, edited or struck — the panel
+        unmounts, which is what AC 6 asks for: the course leaves the record
+        the moment it is no longer a course over anything.
       */}
-      {task.suggestion !== null ? <CoursePanel suggestion={task.suggestion} /> : null}
+      {hasOpen && task.suggestion !== null ? (
+        <CoursePanel taskId={task.id} suggestion={task.suggestion} />
+      ) : null}
     </li>
   );
 }

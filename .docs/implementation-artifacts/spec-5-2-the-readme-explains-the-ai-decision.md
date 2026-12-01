@@ -2,7 +2,8 @@
 title: 'The README explains the AI decision'
 type: 'feature'
 created: '2026-12-01'
-status: 'ready-for-dev'
+status: 'done'
+baseline_revision: '50d530c1bd9b974ff4e65d5956cd13c825af083b'
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -129,6 +130,47 @@ Epic 6.
 
 ## Review Triage Log
 
+### 2026-12-01 — Review pass
+- verdicts: 9 findings — high 0, medium 0, low 8, false 1, maybe-false 0
+- findings:
+  - `[low]` `[reject]` "Neither is a fallback or a degraded mode" followed two sentences later by a
+    description of the Rule Engine serving when the Model Engine fails reads as tension to the
+    reviewer — rejected: the text never applies the word "fallback" to the Rule Engine itself, only
+    disclaims the framing; a clarifying sentence would be more than a trivial correction for a
+    subjective readability concern, and no user-facing harm is named.
+  - `[low]` `[reject]` "Why two engines..." gives only a process justification (course feedback
+    sanctioned the lift), not a merit-based one — rejected: the spec's Code Map explicitly sources
+    this passage from PRD §4.2, whose own justification is the same process reason; inventing an
+    additional merit claim not in the source documents would violate the "never hallucinate"
+    constraint.
+  - `[low]` `[patch]` "OQ-1" (twice) and "FR-21" (once) appear with no gloss, leaving a README-only
+    reader unable to tell what they mean. Action: added a short inline gloss on first use of OQ-1
+    ("an open research question on provider latency") and tightened the FR-21 placeholder's
+    parenthetical to describe its content in plain words.
+  - `[low]` `[patch]` The two empty placeholder subsections repeated near-identical phrasing with an
+    inconsistent trailing clause ("it is filled in Epic 7" vs. "...and is filled in Epic 7"). Action:
+    tightened both to parallel, non-duplicated phrasing ("outside this epic's scope... it is filled
+    in Epic 7" / "for the same reason as above, and is filled in Epic 7").
+  - `[false]` `[reject]` "OpenAI's cheapest nano-tier model" flagged as an unsourced embellishment
+    beyond the architecture spine's wording — refuted: the PRD (§4.2, prd.md:215) states verbatim
+    "OpenAI's cheapest nano-tier model is the fallback behind the same interface"; the README's
+    wording is sourced directly from the PRD, not invented.
+  - `[low]` `[reject]` The two empty placeholders have no structural stub (table header, image
+    markdown comment) for Epic 7 to fill in — rejected: AC 6 only requires the places be "prepared
+    but empty," which prose satisfies; guessing at Epic 7's eventual structure is speculative and
+    more than a trivial addition.
+  - `[low]` `[patch]` "whatever key is used is the one the user entered themselves" duplicated the
+    immediately preceding sentence's claim. Action: merged into one sentence ("The app never has its
+    own key baked in — the key used is always the one the user entered themselves").
+  - `[low]` `[patch]` "which this epic does not have" personifies the epic as possessing or lacking a
+    key — awkward phrasing. Action: reworded to "outside this epic's scope" in the same edit that
+    tightened the FR-21 placeholder (see the duplicated-phrasing patch above).
+  - `[low]` `[reject]` No subsection carries inline FR/NFR/AD cross-reference codes the way the
+    architecture spine does — rejected: this project's own documentation convention (carried from
+    this spec's Code Map and the compile-epic-context rules) is to describe by purpose, not cite
+    source document codes in grader-facing prose; adding codes throughout would work against that
+    convention, not toward it.
+
 ## Design Notes
 
 The prose should name the provider as currently planned ("Claude Haiku 5.5, pending the OQ-1
@@ -148,3 +190,41 @@ latency spike") without claiming the spike has run — the PRD's own wording pat
   present and explicitly empty with an Epic 7 reason; everything reads as one continuous English
   document with Story 5.1's existing sections, with nothing from Story 5.3 (architecture section)
   anticipated.
+
+## Auto Run Result
+
+**Summary:** Appended a new `## AI decision` section to `README.md` after Story 5.1's content,
+covering the two-engine framing, the rules-only/local-model rejection, privacy/consent, the
+provisional timeout/provider wording, an accessibility note, and two prepared-but-empty
+placeholders (measured comparison, screenshot) reserved for Epic 7.
+
+**Files changed:**
+- `README.md` -- append-only; six new subsections under `## AI decision`, no existing section
+  touched.
+
+**Review findings breakdown:**
+- Patched (4, all low): OQ-1/FR-21 used with no gloss for a README-only reader; duplicated/
+  inconsistent phrasing across the two empty placeholders; a redundant sentence restating the
+  "own key" claim; an awkward "which this epic does not have" personification. All four fixed with
+  direct wording corrections.
+- Rejected (4, all low): a perceived fallback/degraded-mode tension (the text never applies that
+  word to the Rule Engine); a process-only (not merit-based) justification for two engines over
+  rules-only (correctly sourced from the PRD's own reasoning, inventing more would violate
+  "never hallucinate"); no structural stub for the two placeholders (prose satisfies AC 6's
+  "prepared but empty"); no inline FR/NFR/AD cross-reference codes (would work against this
+  project's describe-by-purpose documentation convention).
+- Rejected as false (1): "OpenAI's cheapest nano-tier model" flagged as an unsourced embellishment
+  -- refuted, the PRD states this exact phrase verbatim (prd.md:215).
+
+**Follow-up review recommendation:** `false` -- no high-severity entry was patched, and fewer than
+two medium-severity entries were patched (zero, in fact).
+
+**Verification performed:** No executable commands apply (prose-only story). Manual re-read of the
+full "AI decision" section after patching, plus a targeted grep for
+`measured|verified|confirmed|fallback|degraded|conformant`: every hit is either negated
+("explicitly unverified, not measured or confirmed") or correctly disclaiming the framing
+("Neither is a fallback or a degraded mode"), with no overclaim surviving.
+
+**Residual risks:** None material. `sprint-status.yaml` still needs updating to reflect this
+story's completion, which happens at commit/merge time per this project's established pattern
+(same as Story 5.1).

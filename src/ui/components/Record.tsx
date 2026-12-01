@@ -245,7 +245,7 @@ function hasActiveCourse(task: Task, pending: ReadonlySet<string>): boolean {
  * true. Decorative: the fact itself is carried by the course panel it sits
  * beside, which is never rendered without a word naming every state it holds.
  */
-function StartTriangle() {
+export function StartTriangle() {
   return (
     <svg aria-hidden="true" viewBox="0 0 11 10" className="h-[10px] w-[11px] text-proposed">
       <polygon points="0,0 11,5 0,10" fill="none" stroke="currentColor" strokeWidth="1.2" />

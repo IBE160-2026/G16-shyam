@@ -76,8 +76,8 @@ development_status:
   5-4-sm-2-is-verified-on-a-clean-machine: done
   epic-5-retrospective: optional
 
-  epic-6: backlog
-  6-1-save-and-clear-my-own-api-key: backlog
+  epic-6: in-progress
+  6-1-save-and-clear-my-own-api-key: done
   6-2-turn-on-cloud-suggestions-having-been-told-what-it-means: backlog
   6-3-the-model-engine-proposes-and-the-chip-says-so: backlog
   6-4-every-failure-is-silent-and-the-rule-engine-serves: backlog

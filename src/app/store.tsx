@@ -4,8 +4,9 @@ import type { LocalDate } from '../core/localdate';
 import { createTask, type Priority, type Task } from '../core/task';
 import type { Control, ControlState, Tag, TaskSuggestion } from '../core/suggestion';
 import type { Ids } from '../ports/id';
-import type { StorageFailure, TaskStorage } from '../ports/storage';
-import { proposeForTask } from './suggestion-service';
+import type { ApiKeyStorage, SettingsStorage, StorageFailure, TaskStorage } from '../ports/storage';
+import type { SuggestionEngine } from '../ports/suggestion-engine';
+import { mayAttemptModelEngine, proposeForTask, resolveModelSuggestion } from './suggestion-service';
 
 /**
  * The single store, and the only writer to storage (AD-6).
@@ -211,7 +212,16 @@ export type Action =
    * reducer-tested, for Epic 6's Model Engine to dispatch around its own call.
    */
   | { readonly type: 'suggestion/requested'; readonly id: string }
-  | { readonly type: 'suggestion/arrived'; readonly id: string }
+  /**
+   * Arrival: the pending flag clears, and — when `suggestion` is not
+   * `null` — it replaces the named Task's `suggestion` field, but **only**
+   * when that Task still exists and its `suggestion` is still `null`
+   * (Story 6.3, AD-4). The payload was widened rather than given a fourth
+   * action type, because this action already existed "for Epic 6's Model
+   * Engine to dispatch around its own call" (Story 2.2's own doc comment) —
+   * this is that call, dispatched once `resolveModelSuggestion` settles.
+   */
+  | { readonly type: 'suggestion/arrived'; readonly id: string; readonly suggestion: TaskSuggestion | null }
   /**
    * Punch: the proposed value of one control, written to its Task field, the
    * control marked `punched` (Story 2.3, AC 1).
@@ -346,6 +356,35 @@ function setPendingSuggestion(state: StoreState, id: string, pending: boolean): 
   if (pending) pendingSuggestionTaskIds.add(id);
   else pendingSuggestionTaskIds.delete(id);
   return { ...state, pendingSuggestionTaskIds };
+}
+
+/**
+ * `suggestion/arrived`'s whole effect (Story 6.3, AD-4): the pending flag
+ * clears unconditionally (`setPendingSuggestion` above already treats an
+ * already-cleared id as a no-op), and — only when `suggestion` is not
+ * `null`, an id matches, and that Task's own `suggestion` is still `null` —
+ * it is attached.
+ *
+ * The second half mirrors `mergeOneTask`'s own no-op contract: a Task
+ * deleted while the Model Engine call was in flight, or one whose
+ * `suggestion` already moved (which cannot currently happen before this
+ * story's one caller resolves, but the reducer never assumes a caller
+ * cannot reach a state twice), both leave `tasks` as the identical array —
+ * down to the identical state object when the pending flag was already
+ * clear too.
+ */
+function attachArrivedSuggestion(state: StoreState, id: string, suggestion: TaskSuggestion | null): StoreState {
+  const cleared = setPendingSuggestion(state, id, false);
+  if (suggestion === null) return cleared;
+
+  let changed = false;
+  const tasks = cleared.tasks.map((task) => {
+    if (task.id !== id || task.suggestion !== null) return task;
+    changed = true;
+    return { ...task, suggestion };
+  });
+  if (!changed) return cleared;
+  return { ...cleared, tasks };
 }
 
 /**
@@ -569,7 +608,7 @@ export function reduce(state: StoreState, action: Action): StoreState {
     case 'suggestion/requested':
       return setPendingSuggestion(state, action.id, true);
     case 'suggestion/arrived':
-      return setPendingSuggestion(state, action.id, false);
+      return attachArrivedSuggestion(state, action.id, action.suggestion);
     case 'suggestion/control-punched': {
       // The proposed value lives in `TaskSuggestion` already — read from
       // there rather than trusting the action to carry it, so a stale
@@ -801,10 +840,33 @@ export interface StoreProviderProps {
    * is constructed.
    */
   today: LocalDate;
+  /**
+   * The API Key port, read fresh on every capture (Story 6.3, AD-3) to
+   * decide whether the Model Engine may be attempted, and again for the key
+   * value itself when it may.
+   */
+  apiKeyStorage: ApiKeyStorage;
+  /** The Cloud Suggestions consent port, read fresh on every capture alongside `apiKeyStorage` (AD-3). */
+  settingsStorage: SettingsStorage;
+  /**
+   * The Model Engine, called at most once per capture when the gate is open
+   * (Story 6.3, AD-14). A prop rather than a module-scope construction here,
+   * same as `storage` and `ids` above — the composition root is the only
+   * place an adapter is built.
+   */
+  engine: SuggestionEngine;
   children: ReactNode;
 }
 
-export function StoreProvider({ storage, ids, today, children }: StoreProviderProps) {
+export function StoreProvider({
+  storage,
+  ids,
+  today,
+  apiKeyStorage,
+  settingsStorage,
+  engine,
+  children,
+}: StoreProviderProps) {
   const reducer = useMemo(() => createPersistingReducer(storage), [storage]);
   const [state, dispatch] = useReducer(reducer, storage, initialStoreState);
 
@@ -812,10 +874,54 @@ export function StoreProvider({ storage, ids, today, children }: StoreProviderPr
     (text: string): Task | null => {
       const task = captureTask(ids, text, today);
       if (task === null) return null;
-      dispatch({ type: 'task/created', task });
-      return task;
+
+      // The gate, read fresh for this request (AD-3) — a key with consent
+      // off, or consent with no key, both take the unchanged Rule-Engine-only
+      // path below.
+      if (!mayAttemptModelEngine(apiKeyStorage, settingsStorage)) {
+        dispatch({ type: 'task/created', task });
+        return task;
+      }
+
+      // The Rule Engine's own Suggestion, computed once already by
+      // `captureTask`/`proposeForTask` — held as the fallback for the async
+      // path and never recomputed, never discarded, even though the Task
+      // that carries it starts with `suggestion: null` below.
+      const fallback = task.suggestion;
+      const pendingTask: Task = { ...task, suggestion: null };
+      dispatch({ type: 'task/created', task: pendingTask });
+      dispatch({ type: 'suggestion/requested', id: pendingTask.id });
+
+      // `apiKeyStorage.readKey()` cannot be `null` here — the gate above
+      // already read `readKey() !== null` as one of its two inputs — but the
+      // boolean gate does not carry the string itself, so it is read again
+      // for its value, still within this same synchronous call.
+      const apiKey = apiKeyStorage.readKey();
+      if (apiKey === null || fallback === null) {
+        // Unreachable today — `mayAttemptModelEngine` above already
+        // confirmed a key is present, and `captureTask` always attaches a
+        // non-null Rule Engine Suggestion. Guarded anyway: `pendingTask`
+        // above already dispatched `suggestion/requested`, and NFR-6 forbids
+        // a Task that stays pending forever with no Suggestion ever
+        // attached — so if either invariant is ever weakened by a future
+        // change, this still clears the pending flag immediately rather than
+        // leaving it stuck.
+        dispatch({ type: 'suggestion/arrived', id: pendingTask.id, suggestion: fallback });
+        return pendingTask;
+      }
+
+      // Exactly one call, kicked off here and nowhere else (AD-14) — fired
+      // after the dispatches above, its `.then` landing after this function
+      // has already returned, never awaited on this path (FR-8, NFR-1).
+      // `resolveModelSuggestion` never throws (its own port contract
+      // guarantees `propose` never rejects), so there is nothing to catch.
+      void resolveModelSuggestion(engine, apiKey, text, fallback).then((suggestion) => {
+        dispatch({ type: 'suggestion/arrived', id: pendingTask.id, suggestion });
+      });
+
+      return pendingTask;
     },
-    [ids, today],
+    [ids, today, apiKeyStorage, settingsStorage, engine],
   );
 
   // No `today` and no `ids` in the dependencies: an edit needs neither. The

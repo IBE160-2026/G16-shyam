@@ -753,7 +753,7 @@ describe('suggestion/requested and suggestion/arrived (Story 2.2)', () => {
 
   it('removes the id on arrival', () => {
     const requested = reduce(both, { type: 'suggestion/requested', id: 'id-1' });
-    const arrived = reduce(requested, { type: 'suggestion/arrived', id: 'id-1' });
+    const arrived = reduce(requested, { type: 'suggestion/arrived', id: 'id-1', suggestion: null });
     expect(arrived.pendingSuggestionTaskIds.has('id-1')).toBe(false);
   });
 
@@ -773,17 +773,121 @@ describe('suggestion/requested and suggestion/arrived (Story 2.2)', () => {
 
   it('is a no-op, down to the state object, for an id no Task carries', () => {
     expect(reduce(both, { type: 'suggestion/requested', id: 'missing' })).toBe(both);
-    expect(reduce(both, { type: 'suggestion/arrived', id: 'missing' })).toBe(both);
+    expect(reduce(both, { type: 'suggestion/arrived', id: 'missing', suggestion: null })).toBe(both);
   });
 
   it('never triggers a write: the persisting reducer sees the same tasks array', () => {
     const storage = recordingStorage([first, second]);
     const reducer = createPersistingReducer(storage);
     const requested = reducer(both, { type: 'suggestion/requested', id: 'id-1' });
-    reducer(requested, { type: 'suggestion/arrived', id: 'id-1' });
+    reducer(requested, { type: 'suggestion/arrived', id: 'id-1', suggestion: null });
     // `createPersistingReducer` writes only when `tasks` moves by reference
     // (AD-6); neither action touches it, so storage is never asked to write.
     expect(storage.writes).toEqual([]);
+  });
+});
+
+describe('suggestion/arrived with a Model Engine Suggestion (Story 6.3)', () => {
+  /**
+   * The I/O matrix's own rows: a non-`null` `suggestion` attaches when the
+   * named Task still exists and is still waiting (`suggestion: null`); it
+   * is a no-op on `tasks` — down to the identical array — the moment either
+   * condition fails, mirroring every other reducer case's "an id matching
+   * nothing is a no-op" contract. The pending flag always clears, either
+   * way.
+   */
+  const modelSuggestion: TaskSuggestion = {
+    engine: 'model',
+    tags: { value: ['work'], state: 'open' },
+    priority: { value: 'high', state: 'open' },
+    summary: { value: 'Call the boss', state: 'open' },
+  };
+
+  it('attaches the Suggestion to a matching, still-pending Task, and clears the pending flag', () => {
+    const pending: Task = { ...createTask('id-1', 'Call the boss'), suggestion: null };
+    const state: StoreState = {
+      tasks: [pending],
+      readFailure: null,
+      writeFailure: null,
+      pendingSuggestionTaskIds: new Set(['id-1']),
+      lastReview: null,
+    };
+
+    const next = reduce(state, { type: 'suggestion/arrived', id: 'id-1', suggestion: modelSuggestion });
+
+    expect(next.tasks[0]?.suggestion).toEqual(modelSuggestion);
+    expect(next.pendingSuggestionTaskIds.has('id-1')).toBe(false);
+  });
+
+  it('is a no-op on tasks, down to the identical array, for an id no Task carries', () => {
+    const pending: Task = { ...createTask('id-1', 'Call the boss'), suggestion: null };
+    const state: StoreState = {
+      tasks: [pending],
+      readFailure: null,
+      writeFailure: null,
+      pendingSuggestionTaskIds: new Set(),
+      lastReview: null,
+    };
+
+    const next = reduce(state, { type: 'suggestion/arrived', id: 'missing', suggestion: modelSuggestion });
+    expect(next.tasks).toBe(state.tasks);
+  });
+
+  it('is a no-op on tasks when the Task already carries a non-null Suggestion', () => {
+    const resolved: Task = {
+      ...createTask('id-1', 'Call the boss'),
+      suggestion: {
+        engine: 'rule',
+        tags: { value: [], state: 'open' },
+        priority: { value: 'medium', state: 'open' },
+        summary: { value: 'Call the boss', state: 'open' },
+      },
+    };
+    const state: StoreState = {
+      tasks: [resolved],
+      readFailure: null,
+      writeFailure: null,
+      pendingSuggestionTaskIds: new Set(['id-1']),
+      lastReview: null,
+    };
+
+    const next = reduce(state, { type: 'suggestion/arrived', id: 'id-1', suggestion: modelSuggestion });
+    // Untouched: a late arrival after the Task's Suggestion already resolved
+    // some other way is a no-op on `tasks` (the pending flag still clears).
+    expect(next.tasks).toBe(state.tasks);
+    expect(next.pendingSuggestionTaskIds.has('id-1')).toBe(false);
+  });
+
+  it('leaves every other Task identical, by reference', () => {
+    const pending: Task = { ...createTask('id-1', 'Call the boss'), suggestion: null };
+    const other = createTask('id-2', 'Pay rent');
+    const state: StoreState = {
+      tasks: [pending, other],
+      readFailure: null,
+      writeFailure: null,
+      pendingSuggestionTaskIds: new Set(['id-1']),
+      lastReview: null,
+    };
+
+    const next = reduce(state, { type: 'suggestion/arrived', id: 'id-1', suggestion: modelSuggestion });
+    expect(next.tasks[1]).toBe(other);
+  });
+
+  it('triggers a write, since tasks moves by reference', () => {
+    const pending: Task = { ...createTask('id-1', 'Call the boss'), suggestion: null };
+    const storage = recordingStorage([pending]);
+    const reducer = createPersistingReducer(storage);
+    const state: StoreState = {
+      tasks: [pending],
+      readFailure: null,
+      writeFailure: null,
+      pendingSuggestionTaskIds: new Set(['id-1']),
+      lastReview: null,
+    };
+
+    reducer(state, { type: 'suggestion/arrived', id: 'id-1', suggestion: modelSuggestion });
+    expect(storage.writes).toHaveLength(1);
+    expect(storage.writes[0]?.[0]?.suggestion).toEqual(modelSuggestion);
   });
 });
 
@@ -1251,11 +1355,23 @@ describe('the capture path is synchronous', () => {
    * deferred navigation added beside it would land on this path. `core/
    * constants.ts` is here because Today reads the retention window from it to
    * decide what the list contains.
+   *
+   * **Story 6.3 removes `app/suggestion-service.ts`.** It now legitimately
+   * contains an `async` function — `resolveModelSuggestion`, the Model
+   * Engine's own orchestration — which this mechanical check cannot tell
+   * apart from one that blocks the synchronous return. The property that
+   * matters is proven structurally instead: `createTaskFromText` in
+   * `app/store.tsx` (itself still on this list, still with no `async`,
+   * `await` or `Promise` of its own) never awaits that function — it fires
+   * `resolveModelSuggestion(...).then(...)` and returns the Task before that
+   * call can possibly have settled. `tests/e2e/model-engine.spec.ts` proves
+   * this end-to-end, in a real browser, against an intercepted Anthropic
+   * response — the record is visible and the field is clear before the
+   * Suggestion ever arrives.
    */
   const CAPTURE_PATH = [
     join('app', 'store.tsx'),
     join('app', 'router.ts'),
-    join('app', 'suggestion-service.ts'),
     join('core', 'date-words.ts'),
     join('core', 'tokenize.ts'),
     join('core', 'selectors.ts'),

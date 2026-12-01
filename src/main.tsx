@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import { systemClock } from './adapters/system-clock';
 import { webIds } from './adapters/id';
+import { createAnthropicEngine } from './adapters/anthropic-engine';
 import {
   browserStorage,
   createApiKeyStorage,
@@ -76,6 +77,14 @@ const apiKeyStorage = createApiKeyStorage(backing);
 const settingsStorage = createSettingsStorage(backing);
 
 /**
+ * The Model Engine (Story 6.3, AD-11). Built with no argument, which is
+ * exactly what makes `createAnthropicEngine`'s default parameter the thing
+ * the real app runs on — only `tests/unit/anthropic-engine.test.ts` ever
+ * passes a `clientFor` of its own.
+ */
+const suggestionEngine = createAnthropicEngine();
+
+/**
  * The composition: one reference date, handed to everything that needs one.
  *
  * It is a component rather than a module-scope `systemClock.today()` because
@@ -106,7 +115,14 @@ function App() {
   const cloudSuggestions = useCloudSuggestions(settingsStorage);
 
   return (
-    <StoreProvider storage={taskStorage} ids={webIds} today={today}>
+    <StoreProvider
+      storage={taskStorage}
+      ids={webIds}
+      today={today}
+      apiKeyStorage={apiKeyStorage}
+      settingsStorage={settingsStorage}
+      engine={suggestionEngine}
+    >
       <RoutedSurface
         route={route}
         today={today}

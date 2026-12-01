@@ -74,3 +74,61 @@ test.describe('settings tells the truth with no key', () => {
     await expectTargetFloor(page);
   });
 });
+
+/**
+ * Save and clear the API Key (Story 6.1, AC 1, AC 2, AC 3), in a real
+ * browser. AC 4 (never a build-time variable, never in the bundle) is a
+ * static check (`scripts/check-bundle-key.mjs`, exercised in
+ * `tests/unit/ci-checks.test.ts`); AC 5 (never touching the task document) is
+ * exercised directly against the adapter in `tests/unit/local-storage.test.ts`.
+ */
+test.describe('settings: save and clear the API Key', () => {
+  const TYPED_KEY = 'sk-ant-e2e-example-not-a-real-key';
+
+  test('typing a key and saving stores it, states that it is stored, and survives a reload (AC 1, AC 2)', async ({
+    page,
+  }) => {
+    await openSettings(page);
+
+    const field = page.getByLabel(labels.settings.apiKey.fieldLabel);
+    await expect(field).toHaveAttribute('type', 'password');
+    await field.fill(TYPED_KEY);
+    await page.locator('[data-action="save-api-key"]').click();
+
+    await expect(page.getByText(labels.settings.engineStatus.keyStored)).toBeVisible();
+    await expect(page.getByText(labels.settings.engineStatus.noKeyConfigured)).toHaveCount(0);
+    // The field is gone entirely once a key is stored — there is no "view"
+    // affordance anywhere, and the typed value never appears again.
+    await expect(page.locator('[data-field="api-key"]')).toHaveCount(0);
+    await expect(page.getByText(TYPED_KEY)).toHaveCount(0);
+
+    await page.reload();
+    await expect(page.getByText(labels.settings.engineStatus.keyStored)).toBeVisible();
+  });
+
+  test('clearing a stored key returns Settings to the no-key wording (AC 3)', async ({ page }) => {
+    await openSettings(page);
+    await page.getByLabel(labels.settings.apiKey.fieldLabel).fill(TYPED_KEY);
+    await page.locator('[data-action="save-api-key"]').click();
+    await expect(page.getByText(labels.settings.engineStatus.keyStored)).toBeVisible();
+
+    await page.locator('[data-action="clear-api-key"]').click();
+
+    await expect(page.getByText(labels.settings.engineStatus.noKeyConfigured)).toBeVisible();
+    await expect(page.getByText(labels.settings.engineStatus.keyStored)).toHaveCount(0);
+    await expect(page.locator('[data-field="api-key"]')).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByText(labels.settings.engineStatus.noKeyConfigured)).toBeVisible();
+  });
+
+  test('saving a blank field is a no-op: Settings still shows no key configured', async ({
+    page,
+  }) => {
+    await openSettings(page);
+    await page.locator('[data-action="save-api-key"]').click();
+
+    await expect(page.getByText(labels.settings.engineStatus.noKeyConfigured)).toBeVisible();
+    await expect(page.getByText(labels.settings.engineStatus.keyStored)).toHaveCount(0);
+  });
+});

@@ -3,11 +3,12 @@ import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import { systemClock } from './adapters/system-clock';
 import { webIds } from './adapters/id';
-import { browserStorage, createTaskStorage } from './adapters/local-storage';
+import { browserStorage, createApiKeyStorage, createTaskStorage } from './adapters/local-storage';
 import { StoreProvider, useTasks } from './app/store';
 import { TODAY_ROUTE, useRoute, type Route } from './app/router';
 import { useToday } from './app/use-today';
 import { useInstallPrompt, type InstallPrompt } from './app/use-install-prompt';
+import { useApiKey, type UseApiKey } from './app/use-api-key';
 import type { LocalDate } from './core/localdate';
 import type { Task } from './core/task';
 import { Shell } from './ui/shell/Shell';
@@ -59,7 +60,13 @@ if (container === null) {
 // A `null` backing store is not an error path: it is the in-memory session that
 // AC 5 requires, and the adapter answers for it the same way it answers for a
 // refused write.
-const taskStorage = createTaskStorage(browserStorage());
+//
+// Constructed once and shared between the two adapters below (Story 6.1):
+// `browserStorage()`'s probe write/cleanup must happen exactly once per
+// session, which a second call would repeat for no reason.
+const backing = browserStorage();
+const taskStorage = createTaskStorage(backing);
+const apiKeyStorage = createApiKeyStorage(backing);
 
 /**
  * The composition: one reference date, handed to everything that needs one.
@@ -86,10 +93,12 @@ function App() {
   // Mounted exactly once, here, so `beforeinstallprompt` is never missed
   // while the user is on a different route (src/app/use-install-prompt.ts).
   const install = useInstallPrompt();
+  // Same shape, no timing constraint of its own (src/app/use-api-key.ts).
+  const apiKey = useApiKey(apiKeyStorage);
 
   return (
     <StoreProvider storage={taskStorage} ids={webIds} today={today}>
-      <RoutedSurface route={route} today={today} install={install} />
+      <RoutedSurface route={route} today={today} install={install} apiKey={apiKey} />
     </StoreProvider>
   );
 }
@@ -123,10 +132,12 @@ function RoutedSurface({
   route,
   today,
   install,
+  apiKey,
 }: {
   route: Route;
   today: LocalDate;
   install: InstallPrompt;
+  apiKey: UseApiKey;
 }) {
   const tasks = useTasks();
   const task = route.kind === 'task' ? findRoutedTask(route, tasks) : null;
@@ -146,7 +157,13 @@ function RoutedSurface({
       )}
       {effectiveRoute.kind === 'settings' && (
         <ErrorBoundary key="settings">
-          <Settings available={install.available} promptInstall={install.promptInstall} />
+          <Settings
+            available={install.available}
+            promptInstall={install.promptInstall}
+            hasApiKey={apiKey.hasKey}
+            onSaveApiKey={apiKey.saveKey}
+            onClearApiKey={apiKey.clearKey}
+          />
         </ErrorBoundary>
       )}
       {effectiveRoute.kind === 'lists' && (

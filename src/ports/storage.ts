@@ -64,3 +64,32 @@ export interface TaskStorage {
   readTasks(): StorageRead<readonly Task[]>;
   writeTasks(tasks: readonly Task[]): StorageWrite;
 }
+
+/**
+ * The user's own Anthropic API Key, read and written as a plain string
+ * (Story 6.1, AD-6, AD-8).
+ *
+ * **A second, independent port, not a field on `TaskStorage`.** The key and
+ * the task document are two documents under one origin with nothing in
+ * common: a Task mutation must never be the thing that happens to persist a
+ * key, and clearing a key must never be the thing that happens to persist a
+ * Task. Two ports make that true by construction rather than by discipline at
+ * each call site.
+ *
+ * **No `StorageRead`/`StorageWrite` envelope.** Those exist so a caller never
+ * has to decide what an unreadable *task document* means — there is no
+ * equivalent decision here: a key is either present, or it is not, and there
+ * is no schema to fail validation against. `readKey` returns `string | null`
+ * directly, and `writeKey`/`clearKey` have nothing to report (no
+ * `StorageFailure` plumbing for this key — out of scope for this story).
+ *
+ * **Why the shape is read/write/clear and not a `hasKey` boolean.** Epic
+ * 6.3's adapter needs the literal value to call Anthropic, and reusing this
+ * port rather than inventing a second one is the point — the boolean that
+ * Settings actually wants is `src/app/use-api-key.ts`'s job, not the port's.
+ */
+export interface ApiKeyStorage {
+  readKey(): string | null;
+  writeKey(key: string): void;
+  clearKey(): void;
+}

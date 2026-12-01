@@ -132,3 +132,120 @@ test.describe('settings: save and clear the API Key', () => {
     await expect(page.getByText(labels.settings.engineStatus.keyStored)).toHaveCount(0);
   });
 });
+
+/**
+ * Cloud Suggestions: the toggle and its disclosure (Story 6.2, AC 1, AC 2,
+ * AC 5, FR-18).
+ *
+ * `todo.settings.v1`'s own persistence is covered directly in
+ * `tests/unit/local-storage.test.ts`; this spec drives the matrix end to end
+ * through the real control, which is the only way to prove the toggle's
+ * *visibility* rule (gated on `hasApiKey`, never on its own value) and the
+ * "clearing a key never resets it" rule together.
+ */
+test.describe('settings: Cloud Suggestions', () => {
+  const TYPED_KEY = 'sk-ant-e2e-example-not-a-real-key';
+  const TOGGLE = '[data-action="toggle-cloud-suggestions"]';
+
+  async function saveKey(page: Page): Promise<void> {
+    await page.getByLabel(labels.settings.apiKey.fieldLabel).fill(TYPED_KEY);
+    await page.locator('[data-action="save-api-key"]').click();
+  }
+
+  test('is absent entirely with no key (AC 1)', async ({ page }) => {
+    await openSettings(page);
+    await expect(page.locator(TOGGLE)).toHaveCount(0);
+    await expect(page.getByText(labels.settings.cloudSuggestions.disclosure)).toHaveCount(0);
+  });
+
+  test('appears off, with its disclosure, once a key is saved (AC 2)', async ({ page }) => {
+    await openSettings(page);
+    await saveKey(page);
+
+    const toggle = page.locator(TOGGLE);
+    await expect(toggle).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await expect(toggle).toHaveAttribute('role', 'switch');
+    await expect(page.getByText(labels.settings.cloudSuggestions.disclosure)).toBeVisible();
+  });
+
+  test('turning it on persists across reload', async ({ page }) => {
+    await openSettings(page);
+    await saveKey(page);
+
+    await page.locator(TOGGLE).click();
+    await expect(page.locator(TOGGLE)).toHaveAttribute('aria-checked', 'true');
+
+    await page.reload();
+    await expect(page.locator(TOGGLE)).toHaveAttribute('aria-checked', 'true');
+  });
+
+  test('turning it off persists across reload', async ({ page }) => {
+    await openSettings(page);
+    await saveKey(page);
+
+    await page.locator(TOGGLE).click();
+    await page.reload();
+    await expect(page.locator(TOGGLE)).toHaveAttribute('aria-checked', 'true');
+
+    await page.locator(TOGGLE).click();
+    await expect(page.locator(TOGGLE)).toHaveAttribute('aria-checked', 'false');
+    await page.reload();
+    await expect(page.locator(TOGGLE)).toHaveAttribute('aria-checked', 'false');
+  });
+
+  test('clearing the key hides the toggle without resetting todo.settings.v1', async ({
+    page,
+  }) => {
+    await openSettings(page);
+    await saveKey(page);
+    await page.locator(TOGGLE).click();
+    await expect(page.locator(TOGGLE)).toHaveAttribute('aria-checked', 'true');
+
+    await page.locator('[data-action="clear-api-key"]').click();
+    await expect(page.locator(TOGGLE)).toHaveCount(0);
+
+    // Reload before re-saving: a fresh App construction re-reads
+    // todo.settings.v1 from storage rather than reusing in-memory React
+    // state, so this actually proves persistence rather than a value that
+    // merely survived because nothing ever unmounted (Boundaries).
+    await page.reload();
+    await saveKey(page);
+    await expect(page.locator(TOGGLE)).toHaveAttribute('aria-checked', 'true');
+  });
+
+  test('re-saving a key after having turned it off does not re-enable it (AC 5)', async ({
+    page,
+  }) => {
+    await openSettings(page);
+    await saveKey(page);
+    await page.locator(TOGGLE).click(); // on
+    await page.locator(TOGGLE).click(); // off again
+    await expect(page.locator(TOGGLE)).toHaveAttribute('aria-checked', 'false');
+
+    await page.locator('[data-action="clear-api-key"]').click();
+    // Reload before re-saving, same reason as the sibling test above: this
+    // must prove todo.settings.v1 was never flipped back, not merely that
+    // stale React state was never invalidated.
+    await page.reload();
+    await saveKey(page);
+
+    await expect(page.locator(TOGGLE)).toHaveAttribute('aria-checked', 'false');
+  });
+
+  test('saving a key never enables Cloud Suggestions on its own (AC 5)', async ({ page }) => {
+    await openSettings(page);
+    await saveKey(page);
+    await expect(page.locator(TOGGLE)).toHaveAttribute('aria-checked', 'false');
+  });
+
+  test('reports no axe-core violations with the toggle on screen', async ({ page }) => {
+    await openSettings(page);
+    await saveKey(page);
+    expect(
+      await accessibilityViolations(page),
+      'axe-core is evidence, never a conformance claim',
+    ).toEqual([]);
+    await expectTargetFloor(page);
+  });
+});

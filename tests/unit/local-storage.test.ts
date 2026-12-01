@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   browserStorage,
   createApiKeyStorage,
+  createSettingsStorage,
   createTaskStorage,
   migrateDocument,
   STORAGE_KEYS,
@@ -72,6 +73,88 @@ describe('the keys', () => {
     expect(STORAGE_KEYS.probe).toBe('__todo.probe__');
     // Story 6.1's own key, spelled here and nowhere else (AD-6, AD-8).
     expect(STORAGE_KEYS.apikey).toBe('todo.apikey.v1');
+    // Story 6.2's own key, the fourth document.
+    expect(STORAGE_KEYS.settings).toBe('todo.settings.v1');
+  });
+});
+
+describe('createSettingsStorage (Story 6.2, AC 1, AC 5)', () => {
+  it('defaults to false when nothing is stored', () => {
+    const storage = createSettingsStorage(fakeStorage());
+    expect(storage.readCloudSuggestions()).toBe(false);
+  });
+
+  it('round-trips true, surviving a fresh adapter (reload)', () => {
+    const backing = fakeStorage();
+    const storage = createSettingsStorage(backing);
+
+    storage.writeCloudSuggestions(true);
+
+    expect(backing.items.get(STORAGE_KEYS.settings)).toBe(
+      JSON.stringify({ cloudSuggestions: true }),
+    );
+    expect(createSettingsStorage(backing).readCloudSuggestions()).toBe(true);
+  });
+
+  it('round-trips false after having been true', () => {
+    const backing = fakeStorage();
+    const storage = createSettingsStorage(backing);
+
+    storage.writeCloudSuggestions(true);
+    storage.writeCloudSuggestions(false);
+
+    expect(createSettingsStorage(backing).readCloudSuggestions()).toBe(false);
+  });
+
+  it('defaults to false for an absent key', () => {
+    const storage = createSettingsStorage(fakeStorage());
+    expect(storage.readCloudSuggestions()).toBe(false);
+  });
+
+  it('defaults to false for JSON that does not parse at all', () => {
+    const backing = fakeStorage({ [STORAGE_KEYS.settings]: '{"cloudSuggestions":' });
+    expect(createSettingsStorage(backing).readCloudSuggestions()).toBe(false);
+  });
+
+  it('defaults to false for JSON that does not parse to the expected shape', () => {
+    for (const raw of ['"just a string"', '{}', '{"cloudSuggestions":"yes"}', '{"cloudSuggestions":1}']) {
+      const backing = fakeStorage({ [STORAGE_KEYS.settings]: raw });
+      expect(createSettingsStorage(backing).readCloudSuggestions(), raw).toBe(false);
+    }
+  });
+
+  it('treats a null backing store as an in-memory no-op session (AC 5)', () => {
+    const storage = createSettingsStorage(null);
+    expect(storage.readCloudSuggestions()).toBe(false);
+    expect(() => storage.writeCloudSuggestions(true)).not.toThrow();
+    // Still false: nothing was ever written anywhere to read back.
+    expect(storage.readCloudSuggestions()).toBe(false);
+  });
+
+  it('never throws, whatever the backing store does', () => {
+    const storage = createSettingsStorage({
+      getItem() {
+        throw new Error('no');
+      },
+      setItem() {
+        throw new Error('no');
+      },
+      removeItem() {
+        throw new Error('no');
+      },
+    });
+    expect(() => storage.readCloudSuggestions()).not.toThrow();
+    expect(() => storage.writeCloudSuggestions(true)).not.toThrow();
+    expect(storage.readCloudSuggestions()).toBe(false);
+  });
+
+  it('never writes todo.tasks.v1 or todo.apikey.v1 when writing the flag (AC 5, AD-3)', () => {
+    const backing = fakeStorage();
+    const storage = createSettingsStorage(backing);
+
+    storage.writeCloudSuggestions(true);
+
+    expect([...backing.items.keys()]).toEqual([STORAGE_KEYS.settings]);
   });
 });
 

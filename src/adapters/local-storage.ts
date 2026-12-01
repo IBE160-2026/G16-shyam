@@ -7,6 +7,7 @@ import {
 import { TASK_SCHEMA_VERSION } from '../core/constants';
 import type {
   ApiKeyStorage,
+  SettingsStorage,
   StorageFailure,
   StorageRead,
   StorageWrite,
@@ -22,9 +23,9 @@ import type {
  * in a position to write either. A key spelled in a second file is a second
  * file that can get it wrong.
  *
- * This story writes two of the three: the task document, unchanged, and
- * `todo.apikey.v1`, added here (Story 6.1). `todo.settings.v1` arrives with
- * Story 6.2 and belongs in this file when it does.
+ * Four documents live under this origin as of this story: the task document,
+ * `todo.apikey.v1` (Story 6.1), and `todo.settings.v1` (Story 6.2, added
+ * here).
  *
  * It is also the only file that knows `schemaVersion` exists: it is stripped on
  * read and re-attached on write, so the store holds Tasks and nothing else
@@ -62,6 +63,18 @@ const PROBE_KEY = '__todo.probe__';
  * or any build-time constant, and never logged or rendered anywhere.
  */
 export const API_KEY_KEY = 'todo.apikey.v1';
+
+/**
+ * The Cloud Suggestions consent flag — the fourth document (Story 6.2, AD-6).
+ *
+ * Holds `{ cloudSuggestions: boolean }` as JSON. Unlike the task document,
+ * nothing here is preserved on failure: an absent key, a throw, or JSON that
+ * does not parse to that shape all read as `{ cloudSuggestions: false }`,
+ * which is already the safe default FR-18 requires — there is no backup key
+ * for this document, because there is nothing worth recovering that the
+ * default does not already answer.
+ */
+export const SETTINGS_KEY = 'todo.settings.v1';
 
 /**
  * The slice of the Web Storage API this adapter uses.
@@ -344,10 +357,83 @@ export function createApiKeyStorage(backing: WebStorage | null): ApiKeyStorage {
   };
 }
 
+/** The shape stored under `SETTINGS_KEY`. */
+interface SettingsDocument {
+  cloudSuggestions: boolean;
+}
+
+/** The safe default: off, and the only reading of an absent or broken document. */
+const DEFAULT_SETTINGS: SettingsDocument = { cloudSuggestions: false };
+
+/** Whether `value` is a well-formed `SettingsDocument` — nothing more, nothing less. */
+function isSettingsDocument(value: unknown): value is SettingsDocument {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { cloudSuggestions?: unknown }).cloudSuggestions === 'boolean'
+  );
+}
+
+/**
+ * The adapter for the Cloud Suggestions flag, over the same `WebStorage`
+ * abstraction the other two adapters use (Story 6.2, AD-6).
+ *
+ * **No `StorageFailure` for this document** (Boundaries, Design Notes): an
+ * absent key, a throw, or JSON that does not parse to `SettingsDocument` all
+ * read as `false` — the one correct reading, and already the safe default —
+ * so there is nothing to preserve and nothing worth a backup key.
+ *
+ * **Never written by `createApiKeyStorage` or `createTaskStorage`.** Saving
+ * or clearing a key touches only `API_KEY_KEY`; a Task mutation touches only
+ * `TASKS_KEY`. This holds by construction — three separate functions, each
+ * closing over its own key — not by a check (Story 6.1 AC 5's own argument,
+ * extended to the third document).
+ */
+export function createSettingsStorage(backing: WebStorage | null): SettingsStorage {
+  function read(): SettingsDocument {
+    if (backing === null) return DEFAULT_SETTINGS;
+    let raw: string | null;
+    try {
+      raw = backing.getItem(SETTINGS_KEY);
+    } catch {
+      return DEFAULT_SETTINGS;
+    }
+    if (raw === null) return DEFAULT_SETTINGS;
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return DEFAULT_SETTINGS;
+    }
+    return isSettingsDocument(parsed) ? parsed : DEFAULT_SETTINGS;
+  }
+
+  return {
+    readCloudSuggestions(): boolean {
+      return read().cloudSuggestions;
+    },
+
+    writeCloudSuggestions(enabled: boolean): void {
+      if (backing === null) return;
+      const document: SettingsDocument = { cloudSuggestions: enabled };
+      try {
+        backing.setItem(SETTINGS_KEY, JSON.stringify(document));
+      } catch {
+        // Best effort, by necessity, same reasoning as `createApiKeyStorage`:
+        // there is no `StorageFailure` surface for this document, and the
+        // in-memory session already behaves the same whether the write
+        // silently failed or there was never a backing store to write to.
+      }
+    },
+  };
+}
+
 /** The keys this adapter owns, for the tests that have to name them. */
 export const STORAGE_KEYS = {
   tasks: TASKS_KEY,
   backup: BACKUP_KEY,
   probe: PROBE_KEY,
   apikey: API_KEY_KEY,
+  settings: SETTINGS_KEY,
 } as const;

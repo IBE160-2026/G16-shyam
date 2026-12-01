@@ -74,6 +74,12 @@ export const labels = {
       rail: 'Lists',
       title: 'LISTS',
     },
+    /** Archive — a destination, added this story (Story 3.4, AC 3, AC 7). */
+    archive: {
+      tab: 'ARCHIVE',
+      rail: 'Archive',
+      title: 'ARCHIVE',
+    },
   },
 
   /**
@@ -143,6 +149,14 @@ export const labels = {
     allTasks: 'All tasks',
     /** `isUntagged`'s own list — a Task with `tags: []` (FR-14). */
     untagged: 'Untagged',
+  },
+
+  /**
+   * Archive — completed work past its retention window (Story 3.4, FR-16).
+   */
+  archive: {
+    /** The destination's one `Band` heading, and its aria-label (AC 3, AC 7). */
+    heading: 'Archived',
   },
 
   /**

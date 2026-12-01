@@ -1,5 +1,12 @@
 import type { ReactNode } from 'react';
-import { formatRoute, LISTS_ROUTE, SETTINGS_ROUTE, TODAY_ROUTE, type Route } from '../../app/router';
+import {
+  ARCHIVE_ROUTE,
+  formatRoute,
+  LISTS_ROUTE,
+  SETTINGS_ROUTE,
+  TODAY_ROUTE,
+  type Route,
+} from '../../app/router';
 import { formatFullDate, formatHeaderDate, type LocalDate } from '../../core/localdate';
 import { labels } from '../labels';
 
@@ -85,6 +92,33 @@ function ListsGlyph() {
   );
 }
 
+/**
+ * A simple box with a downward-tucked flap, reproduced as inline SVG — assets
+ * are vendored (AD-11). No approved frame draws an Archive tab glyph of its
+ * own, so this follows `ListsGlyph`'s own precedent: a plain outline mark at
+ * the same 16x17 viewBox and 1.5 px stroke, naming the destination rather
+ * than decorating it.
+ */
+function ArchiveGlyph() {
+  return (
+    <svg
+      viewBox="0 0 16 17"
+      className="h-[15px] w-[14px]"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect x="1.5" y="4.5" width="13" height="10" />
+      <line x1="1.5" y1="7.5" x2="14.5" y2="7.5" />
+      <line x1="6.5" y1="10.5" x2="9.5" y2="10.5" />
+    </svg>
+  );
+}
+
 /** A simple gear, reproduced as inline SVG — assets are vendored (AD-11). */
 function SettingsGlyph() {
   return (
@@ -121,11 +155,10 @@ interface Destination {
 }
 
 /**
- * Every destination that exists at this point in the build — two (AC 5).
- *
- * The epics file slices the other two to the stories that build what they
- * lead to: Lists and Archive in Epic 3. Settings landed here, in Epic 2
- * (Story 2.6). A tab for a surface that does not exist is the
+ * Every destination that exists at this point in the build — four (AC 5):
+ * Today (Story 1.1), Settings (Story 2.6), Lists (Story 3.2) and Archive
+ * (Story 3.4), each landing in the same component rather than a second
+ * shell. A tab for a surface that does not exist is the
  * control-that-does-nothing AD-17 rules out.
  */
 const DESTINATIONS: readonly Destination[] = [
@@ -140,6 +173,12 @@ const DESTINATIONS: readonly Destination[] = [
     tab: labels.shell.lists.tab,
     rail: labels.shell.lists.rail,
     glyph: ListsGlyph,
+  },
+  {
+    route: ARCHIVE_ROUTE,
+    tab: labels.shell.archive.tab,
+    rail: labels.shell.archive.rail,
+    glyph: ArchiveGlyph,
   },
   {
     route: SETTINGS_ROUTE,
@@ -183,6 +222,8 @@ function surfaceTitle(route: Route): string {
       // the specific list's own name is its own `Band` label, shown inside
       // the content area, never duplicated into the shell header.
       return labels.shell.lists.title;
+    case 'archive':
+      return labels.shell.archive.title;
   }
 }
 

@@ -55,8 +55,8 @@ development_status:
   2-6-settings-tells-the-truth-with-no-key: done
   epic-2-retrospective: optional
 
-  epic-3: backlog
-  3-1-today-shows-the-three-derived-lists: backlog
+  epic-3: in-progress
+  3-1-today-shows-the-three-derived-lists: done
   3-2-a-list-per-tag-and-every-list-in-one-place: backlog
   3-3-the-legend-publishes-what-every-mark-means: backlog
   3-4-completed-work-leaves-the-list-and-lands-in-archive: backlog

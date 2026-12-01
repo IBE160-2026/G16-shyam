@@ -118,3 +118,72 @@ export function isArchived(task: Task, today: LocalDate, retentionDays: number):
   if (age === null) return false;
   return age > retentionDays;
 }
+
+/**
+ * Whether `task` is due, and not completed, inside the current week (FR-12,
+ * Story 3.1 AC 1–2).
+ *
+ * "Current week" is `startOfWeek`/`endOfWeek`'s own Monday-through-Sunday
+ * definition, applied to `today` — never a second count of days computed
+ * here. A due date on the boundary Sunday is inside the window; one on the
+ * following Monday is not, which is the one assertion this predicate exists
+ * for.
+ *
+ * Completed excludes membership (AC 4): a Task that is done is no longer
+ * something "due", whatever the date on it says. An unreadable `dueDate` or
+ * `today` reads as **not** in the window, mirroring `isArchived`'s
+ * `age === null` handling — a date this module cannot read is not a date it
+ * can place inside a week.
+ */
+export function isDueThisWeek(task: Task, today: LocalDate): boolean {
+  if (task.dueDate === null) return false;
+  if (isCompleted(task)) return false;
+  const start = startOfWeek(today);
+  const end = endOfWeek(today);
+  if (start === null || end === null) return false;
+  // `dayDiff(from, to)` is `from - to`, i.e. how many days `to` is before
+  // `from`. `dueDate` is inside [start, end] exactly when it is no earlier
+  // than `start` and no later than `end`.
+  const sinceStart = dayDiff(task.dueDate, start);
+  const sinceEnd = dayDiff(end, task.dueDate);
+  if (sinceStart === null || sinceEnd === null) return false;
+  return sinceStart >= 0 && sinceEnd >= 0;
+}
+
+/**
+ * Whether `task` has a due date in the past, and is not completed (FR-12,
+ * Story 3.1 AC 3–4) — "Need Attention".
+ *
+ * Strictly before `today`: a Task due today is not yet past due. Completed
+ * and no-due-date Tasks are excluded (AC 4), and an unreadable date reads as
+ * **not** past due, the same "stay visible rather than vanish" reading
+ * `isArchived` gives an unreadable `completedAt`.
+ */
+export function isPastDue(task: Task, today: LocalDate): boolean {
+  if (task.dueDate === null) return false;
+  if (isCompleted(task)) return false;
+  const age = dayDiff(today, task.dueDate);
+  if (age === null) return false;
+  return age > 0;
+}
+
+/**
+ * Whether `task` is Priority `high` (FR-13, Story 3.1 AC 5) — "High
+ * priority".
+ *
+ * No date argument, by design (Boundaries): Priority is a field on the
+ * Task itself, set directly or through a punched/edited control, and
+ * membership updates the instant that field changes — there is nothing
+ * about "today" for this one to depend on.
+ *
+ * **It answers nothing about completion either, on purpose.** AC 5 also
+ * removes a Task from the High priority *list* the instant it is
+ * completed — but that is a fact about what a Smart List shows, decided
+ * where the list is built (`Today.tsx`), not a second thing this predicate
+ * is responsible for. Keeping it exactly `task.priority === 'high'` is what
+ * lets a caller that only cares about the field — Task detail's ladder,
+ * for instance — ask this question without also asking a completion one.
+ */
+export function isHighPriority(task: Task): boolean {
+  return task.priority === 'high';
+}

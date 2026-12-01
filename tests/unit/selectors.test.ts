@@ -6,6 +6,9 @@ import {
   endOfWeek,
   isArchived,
   isCompleted,
+  isDueThisWeek,
+  isHighPriority,
+  isPastDue,
   startOfWeek,
 } from '../../src/core/selectors';
 import { DEFAULT_RETENTION_DAYS } from '../../src/core/constants';
@@ -230,5 +233,108 @@ describe('isArchived', () => {
     expect(isArchived(completedOn('2026-01-16'), '2026-02-15', RETENTION)).toBe(false);
     expect(isArchived(completedOn('2025-12-16'), '2026-01-16', RETENTION)).toBe(true);
     expect(isArchived(completedOn('2025-12-17'), '2026-01-16', RETENTION)).toBe(false);
+  });
+});
+
+/**
+ * The three Smart List predicates (FR-12, FR-13, Story 3.1 AC 8). Every date
+ * is supplied, against the same reference date the week definition above is
+ * specified at — Monday 2026-11-16, in the week 2026-11-16 through
+ * 2026-11-22.
+ */
+
+/** A Task with `dueDate` and, optionally, `completedAt` and `priority` overridden. */
+function taskWith(overrides: Partial<Task>): Task {
+  return { ...createTask('id-1', 'Submit assignment in IBE160'), ...overrides };
+}
+
+describe('isDueThisWeek', () => {
+  it('includes a Task due the Sunday of the current week', () => {
+    // AC 1's own boundary: one due that Sunday appears.
+    expect(isDueThisWeek(taskWith({ dueDate: '2026-11-22' }), TODAY)).toBe(true);
+  });
+
+  it('excludes a Task due the following Monday', () => {
+    // AC 1's other half: one due the next Monday does not.
+    expect(isDueThisWeek(taskWith({ dueDate: '2026-11-23' }), TODAY)).toBe(false);
+  });
+
+  it('includes every day of the current week, Monday through Sunday', () => {
+    for (const date of WEEK) {
+      expect(isDueThisWeek(taskWith({ dueDate: date }), TODAY), date).toBe(true);
+    }
+  });
+
+  it('excludes a Task due before the current week', () => {
+    expect(isDueThisWeek(taskWith({ dueDate: '2026-11-15' }), TODAY)).toBe(false);
+  });
+
+  it('excludes a completed Task, even with a due date inside the window (AC 4)', () => {
+    expect(
+      isDueThisWeek(taskWith({ dueDate: '2026-11-18', completedAt: '2026-11-16' }), TODAY),
+    ).toBe(false);
+  });
+
+  it('excludes a Task with no due date (AC 4)', () => {
+    expect(isDueThisWeek(taskWith({ dueDate: null }), TODAY)).toBe(false);
+  });
+
+  it('reads an unreadable date as not in the window rather than raising', () => {
+    expect(isDueThisWeek(taskWith({ dueDate: '2026-02-30' }), TODAY)).toBe(false);
+    expect(isDueThisWeek(taskWith({ dueDate: '2026-11-18' }), 'nope')).toBe(false);
+  });
+});
+
+describe('isPastDue', () => {
+  it('includes a Task with a past due date that is not completed (AC 3)', () => {
+    expect(isPastDue(taskWith({ dueDate: '2026-11-10' }), TODAY)).toBe(true);
+  });
+
+  it('excludes a Task due today — not yet past due', () => {
+    expect(isPastDue(taskWith({ dueDate: TODAY }), TODAY)).toBe(false);
+  });
+
+  it('excludes a Task due in the future', () => {
+    expect(isPastDue(taskWith({ dueDate: '2026-11-17' }), TODAY)).toBe(false);
+  });
+
+  it('excludes a completed Task, however overdue (AC 4)', () => {
+    expect(
+      isPastDue(taskWith({ dueDate: '2026-01-01', completedAt: '2026-11-10' }), TODAY),
+    ).toBe(false);
+  });
+
+  it('excludes a Task with no due date (AC 4)', () => {
+    expect(isPastDue(taskWith({ dueDate: null }), TODAY)).toBe(false);
+  });
+
+  it('reads an unreadable date as not past due rather than raising', () => {
+    expect(isPastDue(taskWith({ dueDate: '2026-02-30' }), TODAY)).toBe(false);
+    expect(isPastDue(taskWith({ dueDate: '2026-11-10' }), 'nope')).toBe(false);
+  });
+
+  it('can be true for a Task also inside the current week (the overlap case)', () => {
+    // Due last Monday, read on Wednesday of the same week: past due, and still
+    // inside the current week by `startOfWeek`/`endOfWeek`'s own definition —
+    // the Boundaries' precedence note exists for exactly this Task.
+    const WEDNESDAY = '2026-11-18';
+    const task = taskWith({ dueDate: '2026-11-16' });
+    expect(isPastDue(task, WEDNESDAY)).toBe(true);
+    expect(isDueThisWeek(task, WEDNESDAY)).toBe(true);
+  });
+});
+
+describe('isHighPriority', () => {
+  it('is true for Priority high, and false for medium and low', () => {
+    expect(isHighPriority(taskWith({ priority: 'high' }))).toBe(true);
+    expect(isHighPriority(taskWith({ priority: 'medium' }))).toBe(false);
+    expect(isHighPriority(taskWith({ priority: 'low' }))).toBe(false);
+  });
+
+  it('takes no date argument — Priority alone decides it (Boundaries)', () => {
+    // A completed, or long-overdue, high-priority Task is still High priority:
+    // nothing about "today" changes what this predicate answers.
+    expect(isHighPriority(taskWith({ priority: 'high', completedAt: '2026-01-01' }))).toBe(true);
+    expect(isHighPriority(taskWith({ priority: 'high', dueDate: '2020-01-01' }))).toBe(true);
   });
 });

@@ -295,8 +295,12 @@ test.describe('persistence', () => {
     await expect(page.locator('[data-record]')).toHaveCount(1);
     await expect(page.locator('[data-slot="sentence"]')).toHaveText(`${SENTENCE} Friday`);
     // Byte-identical through a validator that rejects a malformed date: the
-    // same pill, not a re-parse and not an em-dash.
-    await expect(pill).toHaveAttribute('data-due', 'date');
+    // same pill, not a re-parse and not an em-dash. `due-week`, not `date`:
+    // Nov 20 sits inside the fixed clock's current week (Nov 16-22), so
+    // Story 3.1's window ink applies — the stored value is what is proved
+    // unchanged here, not the ink, which is a live computation against
+    // `today` on every render (AD-1, AD-2).
+    await expect(pill).toHaveAttribute('data-due', 'due-week');
     await expect(pill).toHaveText('FRI 20 NOV');
 
     const document = JSON.parse(
@@ -660,8 +664,16 @@ test.describe('the record', () => {
 
   test('draws the outlined pill for a date and an em-dash for none', async ({ page }) => {
     // Two stored dates, so the pill's own text can be asserted exactly: the
-    // first Task is due Friday 2026-11-20, the second has no date at all.
-    await seed(page, dueDateDocument(['2026-11-20', null]));
+    // first Task is due Friday 2026-12-04, the second has no date at all.
+    //
+    // The clock is fixed at Monday 2026-11-16 (the same reference date
+    // `tests/unit/selectors.test.ts` specifies the week against) so the first
+    // Task's due date can be chosen **outside** the current week and in the
+    // future — the one combination that still draws the plain outlined
+    // treatment this test exists to prove, now that Story 3.1 gives a date
+    // inside the window its own ink.
+    await page.clock.install({ time: new Date(2026, 10, 16, 9, 0, 0) });
+    await seed(page, dueDateDocument(['2026-12-04', null]));
     await page.goto('/');
 
     const records = page.locator('[data-record]');
@@ -672,7 +684,7 @@ test.describe('the record', () => {
     // zero-padded, no year.
     const dated = records.nth(0).locator('[data-slot="due-pill"]');
     await expect(dated).toHaveAttribute('data-due', 'date');
-    await expect(dated).toHaveText('FRI 20 NOV');
+    await expect(dated).toHaveText('FRI 04 DEC');
     await expect(dated).toHaveCSS('background-color', await tokenColour(page, '--color-surface'));
     await expect(dated).toHaveCSS('border-top-color', await tokenColour(page, '--color-rule'));
     await expect(dated).toHaveCSS('border-top-width', '1px');
@@ -729,8 +741,12 @@ test.describe('the record', () => {
     expect(tree).not.toContain(EM_DASH);
     expect(tree).toContain('link');
 
-    // The two window inks are Epic 3's: nothing here is yellow or olive yet,
-    // which is what `deferred-work.md` records as knowingly incomplete.
+    // The two window inks are Story 3.1's — proved directly in
+    // `tests/e2e/today-lists.spec.ts` and in `tests/unit/selectors.test.ts`.
+    // This Task's due date is deliberately outside the current week (see the
+    // clock fix above), so neither ink applies to it; that is this test's
+    // whole point about the plain outlined treatment, not an absence of the
+    // feature.
     for (const token of ['--color-due-week', '--color-attention']) {
       const ink = await tokenColour(page, token);
       await expect(dated, token).not.toHaveCSS('background-color', ink);
@@ -763,21 +779,29 @@ test.describe('the record', () => {
     page,
   }) => {
     await page.goto('/');
-    await capture(page, `${SENTENCE} Friday`);
+    // `next week` rather than `Friday`: the real clock runs this on whatever
+    // day the gate happens to, and `next week` always resolves to the Monday
+    // of the *following* week (FR-23, `core/date-words.ts`) — guaranteed
+    // outside the current week regardless of which day that is, where a
+    // bare weekday word sometimes lands inside it and would now draw
+    // Story 3.1's `due-week` ink instead of the plain outlined pill this
+    // test is about.
+    await capture(page, `${SENTENCE} next week`);
 
     const record = page.locator('[data-record]');
     await expect(record).toHaveCount(1);
 
-    // The sentence is unchanged — `Friday` included. Parsing is a read, and
-    // the app does not rewrite your sentence (AC 1, FR-23).
-    await expect(record.locator('[data-slot="sentence"]')).toHaveText(`${SENTENCE} Friday`);
+    // The sentence is unchanged — `next week` included. Parsing is a read,
+    // and the app does not rewrite your sentence (AC 1, FR-23).
+    await expect(record.locator('[data-slot="sentence"]')).toHaveText(`${SENTENCE} next week`);
 
-    // The clock here is the real clock, so the *shape* is asserted and not the
-    // value: whichever Friday follows today, the pill reads a Friday. That is
-    // the same reason the reference-date line is matched by pattern.
+    // The clock here is the real clock, so the *shape* is asserted and not
+    // the value: whichever Monday `next week` resolves to, the pill reads a
+    // Monday. That is the same reason the reference-date line is matched by
+    // pattern.
     const pill = record.locator('[data-slot="due-pill"]');
     await expect(pill).toHaveAttribute('data-due', 'date');
-    await expect(pill).toHaveText(/^FRI \d{2} [A-Z]{3}$/);
+    await expect(pill).toHaveText(/^MON \d{2} [A-Z]{3}$/);
 
     // And it reached the document, not only the screen: a parsed date is
     // applied directly and persisted with the Task (AC 6, PRD §13 item 2).
@@ -785,7 +809,7 @@ test.describe('the record', () => {
     const document = JSON.parse(items[STORAGE_KEYS.tasks] ?? '') as {
       tasks: { text: string; dueDate: string | null }[];
     };
-    expect(document.tasks[0]?.text).toBe(`${SENTENCE} Friday`);
+    expect(document.tasks[0]?.text).toBe(`${SENTENCE} next week`);
     expect(document.tasks[0]?.dueDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 

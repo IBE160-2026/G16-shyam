@@ -1,5 +1,7 @@
 # Åpne punkter
 
+- [ ] 2026-12-01 [epic-3-story-3-1-og-3-2](961-2026-12-01-12-09-37-epic-3-story-3-1-og-3-2.md) — begge spec-filers `followup_review_recommended: true` (Story 3.1 og 3.2); et ekstra reviewpass ville gi mer trygghet rundt de nye aria-label/sentenceId/aria-current-rettingene, ikke blokkerende
+- [ ] 2026-12-01 [epic-3-story-3-1-og-3-2](961-2026-12-01-12-09-37-epic-3-story-3-1-og-3-2.md) — Epic 3 gjenstår: Story 3.3 (legenden) og Story 3.4 (Archive-destinasjonen)
 - [ ] 2026-12-01 [epic-2-fullfort-story-2-5-og-2-6](964-2026-12-01-11-00-00-epic-2-fullfort-story-2-5-og-2-6.md) — `useInstallPrompt`s `beforeinstallprompt`/`appinstalled`/consumed-on-prompt-logikk (Story 2.6) er udekket av automatisert test; bevisst akseptert i specen (headless Playwright trigger aldri eventet), men reelt gap om noe senere bygger videre på hooken
 
 - [ ] 2026-10-28 [suggestion-engine-research](999-2026-10-28-20-17-00-suggestion-engine-research.md) — konkurrentanalyse av Todoist/TickTick: plan-gate presentert, ikke godkjent/kjørt

@@ -92,7 +92,7 @@ describe('EngineResult (Story 6.3)', () => {
       engine: 'model',
     };
     const transient: EngineResult = { ok: false, kind: 'transient' };
-    const persistent: EngineResult = { ok: false, kind: 'persistent', reason: 'unauthorized' };
+    const persistent: EngineResult = { ok: false, kind: 'persistent', reason: 'invalid_key' };
     expect([ok.ok, transient.ok, persistent.ok]).toEqual([true, false, false]);
   });
 });

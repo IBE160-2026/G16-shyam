@@ -83,31 +83,34 @@ describe('mayAttemptModelEngine (Story 6.3)', () => {
 });
 
 /**
- * `resolveModelSuggestion` (Story 6.3, AD-4, AD-14): exactly one `propose`
- * call, the Model Engine's own Suggestion on `ok: true`, and the untouched
- * fallback on any `ok: false`.
+ * `resolveModelSuggestion` (Story 6.3/6.4, AD-4, AD-14): exactly one
+ * `propose` call, the Model Engine's own Suggestion on `ok: true`, and the
+ * untouched fallback on any `ok: false` — paired with how
+ * `modelEngineFailure` should move (Story 6.4's `ModelEngineOutcome`).
  */
-describe('resolveModelSuggestion (Story 6.3)', () => {
-  it('returns the Model Engine Suggestion, wrapped, on success', async () => {
+describe('resolveModelSuggestion (Story 6.3/6.4)', () => {
+  it('returns the Model Engine Suggestion, wrapped, and failureUpdate: clear, on success', async () => {
     const suggestion: Suggestion = { tags: ['work'], priority: 'high', summary: 'Call the boss', engine: 'model' };
     const { engine, calls } = fakeEngine({ ok: true, suggestion, engine: 'model' });
 
     const result = await resolveModelSuggestion(engine, 'sk-fake', 'Call the boss', FALLBACK);
 
-    expect(result).toEqual(toTaskSuggestion(suggestion));
+    expect(result).toEqual({ suggestion: toTaskSuggestion(suggestion), failureUpdate: 'clear' });
     expect(calls).toEqual([['Call the boss', 'sk-fake']]);
   });
 
-  it('returns the fallback unchanged on a transient failure', async () => {
+  it('returns the fallback and failureUpdate: unchanged on a transient failure', async () => {
     const { engine } = fakeEngine({ ok: false, kind: 'transient' });
     const result = await resolveModelSuggestion(engine, 'sk-fake', 'text', FALLBACK);
-    expect(result).toBe(FALLBACK);
+    expect(result.suggestion).toBe(FALLBACK);
+    expect(result.failureUpdate).toBe('unchanged');
   });
 
-  it('returns the fallback unchanged on a persistent failure', async () => {
-    const { engine } = fakeEngine({ ok: false, kind: 'persistent', reason: 'unauthorized' });
+  it('returns the fallback and failureUpdate equal to the reason on a persistent failure', async () => {
+    const { engine } = fakeEngine({ ok: false, kind: 'persistent', reason: 'invalid_key' });
     const result = await resolveModelSuggestion(engine, 'sk-fake', 'text', FALLBACK);
-    expect(result).toBe(FALLBACK);
+    expect(result.suggestion).toBe(FALLBACK);
+    expect(result.failureUpdate).toBe('invalid_key');
   });
 
   it('calls propose exactly once', async () => {

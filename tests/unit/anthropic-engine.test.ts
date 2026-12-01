@@ -1,16 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import type Anthropic from '@anthropic-ai/sdk';
-import { createAnthropicEngine } from '../../src/adapters/anthropic-engine';
-import { MODEL_ENGINE_CALL_SHAPE } from '../../src/core/constants';
+import Anthropic from '@anthropic-ai/sdk';
+import { createAnthropicEngine, classifyFailure } from '../../src/adapters/anthropic-engine';
+import { MODEL_ENGINE_CALL_SHAPE, MODEL_ENGINE_TIMEOUT_MS } from '../../src/core/constants';
 
 /**
- * The Model Engine adapter (Story 6.3, AD-4, AD-11, AD-14): proves every
- * `propose` outcome the I/O matrix names, through the `clientFor` seam —
- * never a real `Anthropic` client, never a network call.
+ * The Model Engine adapter (Story 6.3/6.4, AD-4, AD-5, AD-11, AD-14): proves
+ * every `propose` outcome the I/O matrix names, through the `clientFor` seam
+ * — never a real `Anthropic` client, never a network call.
  */
 
 /** A fake client whose `messages.parse` is the one stub each test supplies. */
-function fakeClient(parse: (params: Record<string, unknown>) => Promise<unknown>): Pick<Anthropic, 'messages'> {
+function fakeClient(
+  parse: (params: Record<string, unknown>, options?: Record<string, unknown>) => Promise<unknown>,
+): Pick<Anthropic, 'messages'> {
   return { messages: { parse } } as unknown as Pick<Anthropic, 'messages'>;
 }
 
@@ -105,5 +107,57 @@ describe('createAnthropicEngine (Story 6.3)', () => {
 
     await engine.propose('Submit assignment', 'sk-fake');
     expect(calls).toBe(1);
+  });
+
+  it('passes MODEL_ENGINE_TIMEOUT_MS as the request options argument to .parse (Story 6.4, AD-5)', async () => {
+    const captured: { options: Record<string, unknown> | null } = { options: null };
+    const engine = createAnthropicEngine(() =>
+      fakeClient(async (_params, options) => {
+        captured.options = options ?? null;
+        return { stop_reason: 'end_turn', parsed_output: { tags: [], priority: 'medium', summary: 'x' } };
+      }),
+    );
+
+    await engine.propose('Submit assignment', 'sk-fake');
+
+    expect(captured.options).not.toBeNull();
+    expect(captured.options?.timeout).toBe(MODEL_ENGINE_TIMEOUT_MS);
+  });
+});
+
+/**
+ * `classifyFailure` (Story 6.4, AD-4): the Boundaries' classification rules,
+ * exercised directly against the installed SDK's own typed error classes —
+ * no network call, no real `Anthropic` client.
+ */
+describe('classifyFailure (Story 6.4)', () => {
+  it('a thrown PaymentRequiredError classifies as persistent/quota_exhausted', () => {
+    const error = new Anthropic.PaymentRequiredError(402, { error: { message: 'insufficient credit' } }, undefined, new Headers());
+    expect(classifyFailure(error)).toEqual({ ok: false, kind: 'persistent', reason: 'quota_exhausted' });
+  });
+
+  it('a thrown AuthenticationError with a plain message classifies as persistent/invalid_key', () => {
+    const error = new Anthropic.AuthenticationError(401, { error: { message: 'invalid x-api-key' } }, undefined, new Headers());
+    expect(classifyFailure(error)).toEqual({ ok: false, kind: 'persistent', reason: 'invalid_key' });
+  });
+
+  it('an AuthenticationError whose apiMessage mentions "organization" classifies as persistent/org_forbids_browser', () => {
+    const error = new Anthropic.AuthenticationError(
+      401,
+      { error: { message: "Your organization's policy forbids direct browser access to the API" } },
+      undefined,
+      new Headers(),
+    );
+    expect(classifyFailure(error)).toEqual({ ok: false, kind: 'persistent', reason: 'org_forbids_browser' });
+  });
+
+  it('a thrown RateLimitError still classifies as transient', () => {
+    const error = new Anthropic.RateLimitError(429, { error: { message: 'rate limited' } }, undefined, new Headers());
+    expect(classifyFailure(error)).toEqual({ ok: false, kind: 'transient' });
+  });
+
+  it('any other thrown error still classifies as transient', () => {
+    expect(classifyFailure(new Error('network down'))).toEqual({ ok: false, kind: 'transient' });
+    expect(classifyFailure(new Anthropic.APIConnectionTimeoutError())).toEqual({ ok: false, kind: 'transient' });
   });
 });

@@ -362,3 +362,22 @@ test.describe('the accessibility floor on Lists', () => {
     await expectNoHorizontalScroll(page);
   });
 });
+
+test.describe('the published legend closes Lists (Story 3.3, AC 1)', () => {
+  test('the legend renders on the index and on an opened list, naming every entry', async ({
+    page,
+  }) => {
+    await seed(page, taskDocument([fixtureTask(0, { id: 'bare', text: 'Bare task' })]));
+    await page.goto('/#/lists');
+
+    await expect(page.locator('[data-lists="index"]')).toBeVisible();
+    await expect(page.locator('[data-slot="legend"]')).toHaveCount(1);
+    for (const name of Object.values(labels.legend.entries)) {
+      await expect(page.locator('[data-slot="legend"]')).toContainText(name);
+    }
+
+    await listRow(page, 'all').click();
+    await expect(page.locator('[data-list="all"]')).toBeVisible();
+    await expect(page.locator('[data-slot="legend"]')).toHaveCount(1);
+  });
+});

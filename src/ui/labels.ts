@@ -516,6 +516,33 @@ export const labels = {
   },
 
   /**
+   * The legend — a published key for every ink and mark the product uses,
+   * closing every long surface (Story 3.3, DESIGN.md Components, UX-DR13).
+   *
+   * One name per entry, read beside the reused mark itself (the ladder, the
+   * chip, the numeral, the triangle) or a small ink swatch, so nothing here
+   * is conveyed by colour alone (UX-DR20, SC 1.4.1). Archive blue is named
+   * even though the Archive destination does not exist until Story 3.4 — the
+   * legend states a fact about the system's ink vocabulary, not about what
+   * the current surface happens to show.
+   */
+  legend: {
+    /** Names the whole block for assistive technology. */
+    heading: 'LEGEND',
+    entries: {
+      coursePurple: 'Course purple — a proposal awaiting you',
+      dueWeekYellow: 'Due-window yellow — due this week',
+      needAttentionOlive: 'Need Attention olive — past due, not completed',
+      archiveBlue: 'Archive blue — completed work past its retention window',
+      controlPunched: 'Punched — a control resolved as proposed',
+      controlStruck: 'Struck — a control resolved as rejected',
+      startTriangle: 'The start triangle — a course still open on this Task',
+      priorityLadder: 'The priority ladder — three bars, filled to the level',
+      engineChip: 'The engine chip — which engine made this proposal',
+    },
+  },
+
+  /**
    * Calendar words for the header date, handed to the pure formatter in
    * `core/localdate.ts` — Monday first, January first.
    */

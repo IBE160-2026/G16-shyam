@@ -4,6 +4,7 @@ import { isActiveHighPriority, isArchived, isDueThisWeek, isPastDue } from '../.
 import type { Task } from '../../core/task';
 import { useTasks } from '../../app/store';
 import { Band } from '../components/Band';
+import { Legend } from '../components/Legend';
 import { Record } from '../components/Record';
 import { FirstRun } from '../first-run/FirstRun';
 import { labels } from '../labels';
@@ -206,6 +207,8 @@ function TodayWorkArea({ today, tasks }: TodayWorkAreaProps) {
           <Record key={task.id} task={task} today={today} listContext="remainder" />
         ))}
       </ul>
+
+      <Legend />
     </>
   );
 }

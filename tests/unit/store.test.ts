@@ -98,7 +98,7 @@ function recordingStorage(initial: readonly Task[] = []): RecordingStorage {
   };
 }
 
-const EMPTY: StoreState = { tasks: [], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null };
+const EMPTY: StoreState = { tasks: [], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null, modelEngineFailure: null };
 
 /**
  * Monday 2026-11-16 — the reference date, passed in as the argument it is.
@@ -151,6 +151,7 @@ describe('the named actions', () => {
       writeFailure: null,
       pendingSuggestionTaskIds: new Set(),
       lastReview: null,
+      modelEngineFailure: null,
     };
     const after = reduce(before, { type: 'task/created', task: createTask('id-2', 'Study') });
 
@@ -347,7 +348,7 @@ describe('task/field-edited', () => {
    */
   const first = createTask('id-1', 'Submit assignment in IBE160');
   const second = createTask('id-2', 'Pay rent');
-  const both: StoreState = { tasks: [first, second], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null };
+  const both: StoreState = { tasks: [first, second], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null, modelEngineFailure: null };
 
   it('writes one field and leaves the other seven alone', () => {
     const next = reduce(both, {
@@ -394,14 +395,14 @@ describe('task/field-edited', () => {
 
   it('clears a nullable field rather than dropping it', () => {
     const dated: Task = { ...first, dueDate: '2026-11-20', notes: 'something', summary: 'a summary' };
-    const state: StoreState = { tasks: [dated], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null };
+    const state: StoreState = { tasks: [dated], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null, modelEngineFailure: null };
     for (const edit of [{ dueDate: null }, { notes: null }, { summary: null }] as const) {
       const next = reduce(state, { type: 'task/field-edited', id: 'id-1', edit });
       expect(next.tasks[0], JSON.stringify(edit)).toEqual({ ...dated, ...edit });
     }
     // Tags clear to the empty list, which is their absence (there is no null).
     const cleared = reduce(
-      { tasks: [{ ...first, tags: ['school'] }], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null },
+      { tasks: [{ ...first, tags: ['school'] }], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null, modelEngineFailure: null },
       { type: 'task/field-edited', id: 'id-1', edit: { tags: [] } },
     );
     expect(cleared.tasks[0]?.tags).toEqual([]);
@@ -434,7 +435,7 @@ describe('task/field-edited', () => {
     const reducer = createPersistingReducer(storage);
     storage.failWrite = 'quota-exceeded';
     const next = reducer(
-      { tasks: [first], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null },
+      { tasks: [first], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null, modelEngineFailure: null },
       { type: 'task/field-edited', id: 'id-1', edit: { priority: 'high' } },
     );
     // An edit that could not be stored still happened, exactly as a capture
@@ -458,7 +459,7 @@ describe('task/completed and task/un-completed', () => {
    */
   const first = createTask('id-1', 'Submit assignment in IBE160');
   const second = createTask('id-2', 'Pay rent');
-  const both: StoreState = { tasks: [first, second], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null };
+  const both: StoreState = { tasks: [first, second], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null, modelEngineFailure: null };
 
   /** The same Task with every other field set, so "only `completedAt`" has something to prove. */
   const full: Task = {
@@ -479,7 +480,7 @@ describe('task/completed and task/un-completed', () => {
   });
 
   it('stamps it on a Task with every other field set, and only it', () => {
-    const state: StoreState = { tasks: [full], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null };
+    const state: StoreState = { tasks: [full], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null, modelEngineFailure: null };
     const next = reduce(state, { type: 'task/completed', id: 'id-1', completedAt: MONDAY });
     expect(next.tasks[0]).toEqual({ ...full, completedAt: MONDAY });
   });
@@ -583,7 +584,7 @@ describe('task/completed and task/un-completed', () => {
     const reducer = createPersistingReducer(storage);
     storage.failWrite = 'quota-exceeded';
     const next = reducer(
-      { tasks: [first], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null },
+      { tasks: [first], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null, modelEngineFailure: null },
       { type: 'task/completed', id: 'id-1', completedAt: MONDAY },
     );
     // A completion that could not be stored still happened, exactly as a
@@ -614,6 +615,7 @@ describe('task/deleted', () => {
     writeFailure: null,
     pendingSuggestionTaskIds: new Set(),
     lastReview: null,
+    modelEngineFailure: null,
   };
 
   it('removes the named Task and no other', () => {
@@ -643,7 +645,7 @@ describe('task/deleted', () => {
 
   it('deletes a completed Task like any other', () => {
     const completed: Task = { ...first, completedAt: MONDAY };
-    const state: StoreState = { tasks: [completed, second], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null };
+    const state: StoreState = { tasks: [completed, second], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null, modelEngineFailure: null };
     // Completion is neither a precondition for deletion nor a shield against
     // it: the two acts are distinct, and Archive is not where a deleted Task
     // goes (AC 2).
@@ -652,7 +654,7 @@ describe('task/deleted', () => {
   });
 
   it('empties the list when the last Task is deleted', () => {
-    const one: StoreState = { tasks: [first], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null };
+    const one: StoreState = { tasks: [first], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null, modelEngineFailure: null };
     const next = reduce(one, { type: 'task/deleted', id: 'id-1' });
     // Zero Tasks, and no flag recording that there once were any. The
     // task document's schema has deliberately avoided a "has had a Task" field
@@ -665,6 +667,7 @@ describe('task/deleted', () => {
       'writeFailure',
       'pendingSuggestionTaskIds',
       'lastReview',
+      'modelEngineFailure',
     ]);
   });
 
@@ -714,7 +717,7 @@ describe('task/deleted', () => {
     const reducer = createPersistingReducer(storage);
     storage.failWrite = 'quota-exceeded';
     const next = reducer(
-      { tasks: [first, second], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null },
+      { tasks: [first, second], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null, modelEngineFailure: null },
       { type: 'task/deleted', id: 'id-1' },
     );
     // The deletion happened, exactly as a capture that could not be stored
@@ -742,6 +745,7 @@ describe('suggestion/requested and suggestion/arrived (Story 2.2)', () => {
     writeFailure: null,
     pendingSuggestionTaskIds: new Set(),
     lastReview: null,
+    modelEngineFailure: null,
   };
 
   it('adds the id and shows no other change', () => {
@@ -811,6 +815,7 @@ describe('suggestion/arrived with a Model Engine Suggestion (Story 6.3)', () => 
       writeFailure: null,
       pendingSuggestionTaskIds: new Set(['id-1']),
       lastReview: null,
+      modelEngineFailure: null,
     };
 
     const next = reduce(state, { type: 'suggestion/arrived', id: 'id-1', suggestion: modelSuggestion });
@@ -827,6 +832,7 @@ describe('suggestion/arrived with a Model Engine Suggestion (Story 6.3)', () => 
       writeFailure: null,
       pendingSuggestionTaskIds: new Set(),
       lastReview: null,
+      modelEngineFailure: null,
     };
 
     const next = reduce(state, { type: 'suggestion/arrived', id: 'missing', suggestion: modelSuggestion });
@@ -849,6 +855,7 @@ describe('suggestion/arrived with a Model Engine Suggestion (Story 6.3)', () => 
       writeFailure: null,
       pendingSuggestionTaskIds: new Set(['id-1']),
       lastReview: null,
+      modelEngineFailure: null,
     };
 
     const next = reduce(state, { type: 'suggestion/arrived', id: 'id-1', suggestion: modelSuggestion });
@@ -867,6 +874,7 @@ describe('suggestion/arrived with a Model Engine Suggestion (Story 6.3)', () => 
       writeFailure: null,
       pendingSuggestionTaskIds: new Set(['id-1']),
       lastReview: null,
+      modelEngineFailure: null,
     };
 
     const next = reduce(state, { type: 'suggestion/arrived', id: 'id-1', suggestion: modelSuggestion });
@@ -883,11 +891,56 @@ describe('suggestion/arrived with a Model Engine Suggestion (Story 6.3)', () => 
       writeFailure: null,
       pendingSuggestionTaskIds: new Set(['id-1']),
       lastReview: null,
+      modelEngineFailure: null,
     };
 
     reducer(state, { type: 'suggestion/arrived', id: 'id-1', suggestion: modelSuggestion });
     expect(storage.writes).toHaveLength(1);
     expect(storage.writes[0]?.[0]?.suggestion).toEqual(modelSuggestion);
+  });
+});
+
+/**
+ * `model-engine/failure-updated` (Story 6.4, AD-4): `'unchanged'` is a no-op
+ * (a transient failure records nothing), `'clear'` sets `modelEngineFailure`
+ * to `null` (and is itself a no-op when already `null`), and a reason sets
+ * it — with a later `'clear'` clearing it again.
+ */
+describe('model-engine/failure-updated (Story 6.4)', () => {
+  it('unchanged is a no-op, down to the identical state object', () => {
+    const next = reduce(EMPTY, { type: 'model-engine/failure-updated', update: 'unchanged' });
+    expect(next).toBe(EMPTY);
+  });
+
+  it('a reason sets modelEngineFailure to that reason', () => {
+    const next = reduce(EMPTY, { type: 'model-engine/failure-updated', update: 'invalid_key' });
+    expect(next.modelEngineFailure).toBe('invalid_key');
+  });
+
+  it('clear sets modelEngineFailure to null, and is itself a no-op when already null', () => {
+    const next = reduce(EMPTY, { type: 'model-engine/failure-updated', update: 'clear' });
+    expect(next).toBe(EMPTY);
+  });
+
+  it('a later clear, after a reason was recorded, clears it back to null', () => {
+    const withReason = reduce(EMPTY, { type: 'model-engine/failure-updated', update: 'quota_exhausted' });
+    expect(withReason.modelEngineFailure).toBe('quota_exhausted');
+
+    const cleared = reduce(withReason, { type: 'model-engine/failure-updated', update: 'clear' });
+    expect(cleared.modelEngineFailure).toBeNull();
+  });
+
+  it('a transient failure (unchanged) leaves an already-recorded reason exactly as it was', () => {
+    const withReason = reduce(EMPTY, { type: 'model-engine/failure-updated', update: 'org_forbids_browser' });
+    const next = reduce(withReason, { type: 'model-engine/failure-updated', update: 'unchanged' });
+    expect(next).toBe(withReason);
+    expect(next.modelEngineFailure).toBe('org_forbids_browser');
+  });
+
+  it('touches no other field of state', () => {
+    const withTask = reduce(EMPTY, { type: 'task/created', task: createTask('id-1', 'Pay rent') });
+    const next = reduce(withTask, { type: 'model-engine/failure-updated', update: 'invalid_key' });
+    expect(next.tasks).toBe(withTask.tasks);
   });
 });
 
@@ -912,6 +965,7 @@ describe('punch, edit-and-apply and strike one control (Story 2.3)', () => {
     writeFailure: null,
     pendingSuggestionTaskIds: new Set(),
     lastReview: null,
+    modelEngineFailure: null,
   };
 
   it('punch writes the proposed value and punches that control alone (AC 1)', () => {
@@ -1001,6 +1055,7 @@ describe('punch, edit-and-apply and strike one control (Story 2.3)', () => {
       writeFailure: null,
       pendingSuggestionTaskIds: new Set(),
       lastReview: null,
+      modelEngineFailure: null,
     };
     const actions: Action[] = [
       { type: 'suggestion/control-punched', id: 'id-2', control: 'tags' },
@@ -1074,6 +1129,7 @@ describe('undo one accepted control (Story 2.4)', () => {
     writeFailure: null,
     pendingSuggestionTaskIds: new Set(),
     lastReview: null,
+    modelEngineFailure: null,
   };
 
   it("punch sets the slot to the field's old value and the proposal", () => {
@@ -1241,6 +1297,7 @@ describe('Punch all and Strike all (Story 2.5)', () => {
     writeFailure: null,
     pendingSuggestionTaskIds: new Set(),
     lastReview: null,
+    modelEngineFailure: null,
   };
 
   it('Punch all, three open: all three fields and controls punch, one combined lastReview (AC 1, AC 3)', () => {
@@ -1442,6 +1499,7 @@ describe('when storage will not take the write', () => {
       writeFailure: null,
       pendingSuggestionTaskIds: new Set(),
       lastReview: null,
+      modelEngineFailure: null,
     });
 
     const ids = countingIds();
@@ -1481,6 +1539,7 @@ describe('the initial state', () => {
       writeFailure: null,
       pendingSuggestionTaskIds: new Set(),
       lastReview: null,
+      modelEngineFailure: null,
     });
   });
 
@@ -1497,6 +1556,7 @@ describe('the initial state', () => {
       writeFailure: null,
       pendingSuggestionTaskIds: new Set(),
       lastReview: null,
+      modelEngineFailure: null,
     });
   });
 });

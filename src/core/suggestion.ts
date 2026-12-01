@@ -88,15 +88,29 @@ export interface TaskSuggestion {
 }
 
 /**
- * What `SuggestionEngine.propose` resolves to, always (Story 6.3, AD-4).
+ * The three named, persistent reasons the Model Engine stopped working
+ * (Story 6.4, AD-4) — pulled out of `EngineResult`'s own `persistent` branch
+ * as its own type so `src/app/store.tsx`'s `modelEngineFailure` state and its
+ * action can name it without re-deriving it from `EngineResult`.
+ *
+ * - `'invalid_key'` — an `AuthenticationError` (401) with no organization
+ *   wording: the key itself is rejected.
+ * - `'org_forbids_browser'` — the same `AuthenticationError` (401), but one
+ *   whose `apiMessage` names an organization policy against browser calls.
+ * - `'quota_exhausted'` — a `PaymentRequiredError` (402): credit or quota is
+ *   gone.
+ */
+export type PersistentFailureReason = 'invalid_key' | 'org_forbids_browser' | 'quota_exhausted';
+
+/**
+ * What `SuggestionEngine.propose` resolves to, always (Story 6.3/6.4, AD-4).
  *
  * The port's contract is that `propose` never rejects or throws — every
  * failure, including a thrown error inside an adapter, becomes one of these
- * two failure members instead. `kind: 'persistent'` and its `reason` union
- * are unused by any caller until Story 6.4 adds the three named reasons and
- * the hard timeout; they are declared now so the type is the whole AD-4
- * union from the start, the same precedent `suggestion/requested` already
- * set by sitting unused since Epic 2.
+ * two failure members instead. `kind: 'persistent'`'s `reason` is
+ * `PersistentFailureReason` — the three named reasons Story 6.4 classifies
+ * real adapter failures into; everything else, including a timeout-driven
+ * abort, stays `kind: 'transient'`.
  */
 export type EngineResult =
   | { readonly ok: true; readonly suggestion: Suggestion; readonly engine: Engine }
@@ -104,7 +118,7 @@ export type EngineResult =
   | {
       readonly ok: false;
       readonly kind: 'persistent';
-      readonly reason: 'unauthorized' | 'rate-limited' | 'invalid-request';
+      readonly reason: PersistentFailureReason;
     };
 
 /**

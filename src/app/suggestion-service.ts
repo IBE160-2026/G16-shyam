@@ -12,7 +12,7 @@
 import type { Span } from '../core/tokenize';
 import { proposeSuggestion } from '../core/rule-engine';
 import type { Task } from '../core/task';
-import { mayUseModelEngine, type Suggestion, type TaskSuggestion } from '../core/suggestion';
+import { mayUseModelEngine, type PersistentFailureReason, type Suggestion, type TaskSuggestion } from '../core/suggestion';
 import type { ApiKeyStorage, SettingsStorage } from '../ports/storage';
 import type { SuggestionEngine } from '../ports/suggestion-engine';
 
@@ -61,9 +61,29 @@ export function mayAttemptModelEngine(apiKeyStorage: ApiKeyStorage, settingsStor
 }
 
 /**
+ * What `resolveModelSuggestion` resolves to (Story 6.4, AD-4): the
+ * `TaskSuggestion` to attach, paired with how `modelEngineFailure` should
+ * move.
+ *
+ * `failureUpdate` is `'clear'` on success (the cause resolving is what
+ * clears a persisted failure — Story 6.5's own AC, plumbed here since the
+ * state lives in this story), a `PersistentFailureReason` on a persistent
+ * failure, or `'unchanged'` on a transient one. `'unchanged'` exists as its
+ * own member rather than letting `null` mean "don't touch it" — `null`
+ * already means "no failure" in `PersistentFailureReason | null`, so reusing
+ * it here would make a transient failure indistinguishable from a success's
+ * deliberate clear at the call site (Design Notes).
+ */
+export interface ModelEngineOutcome {
+  readonly suggestion: TaskSuggestion;
+  readonly failureUpdate: 'clear' | 'unchanged' | PersistentFailureReason;
+}
+
+/**
  * Calls the Model Engine once and resolves to the `TaskSuggestion` to attach
  * — its own, bounded Suggestion on success, or `fallback` unchanged on any
- * failure (Story 6.3, AD-4, AD-14).
+ * failure — paired with how `modelEngineFailure` should move (Story 6.3/6.4,
+ * AD-4, AD-14).
  *
  * **Never throws.** `engine.propose`'s own port contract already guarantees
  * it never rejects (every `SuggestionEngine` must answer with an
@@ -81,8 +101,9 @@ export async function resolveModelSuggestion(
   apiKey: string,
   text: string,
   fallback: TaskSuggestion,
-): Promise<TaskSuggestion> {
+): Promise<ModelEngineOutcome> {
   const result = await engine.propose(text, apiKey);
-  if (result.ok) return toTaskSuggestion(result.suggestion);
-  return fallback;
+  if (result.ok) return { suggestion: toTaskSuggestion(result.suggestion), failureUpdate: 'clear' };
+  if (result.kind === 'persistent') return { suggestion: fallback, failureUpdate: result.reason };
+  return { suggestion: fallback, failureUpdate: 'unchanged' };
 }

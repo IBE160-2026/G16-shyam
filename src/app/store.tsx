@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useMemo, useReducer, type React
 import { parseDateWord } from '../core/date-words';
 import type { LocalDate } from '../core/localdate';
 import { createTask, type Priority, type Task } from '../core/task';
-import type { Control, ControlState, Tag, TaskSuggestion } from '../core/suggestion';
+import type { Control, ControlState, PersistentFailureReason, Tag, TaskSuggestion } from '../core/suggestion';
 import type { Ids } from '../ports/id';
 import type { ApiKeyStorage, SettingsStorage, StorageFailure, TaskStorage } from '../ports/storage';
 import type { SuggestionEngine } from '../ports/suggestion-engine';
@@ -78,6 +78,23 @@ export interface StoreState {
    * (AC 5).
    */
   readonly lastReview: LastReview | null;
+  /**
+   * Why the Model Engine stopped working, latched for the session (Story
+   * 6.4, AD-4) — `null` when the last attempt succeeded, or none has
+   * happened yet.
+   *
+   * In-memory only, never written to `localStorage` and never part of
+   * `todo.settings.v1` — mirrors `readFailure`/`writeFailure`'s own
+   * "latched for the session" treatment, but kept as its own field rather
+   * than folded into either of those two: this is the Model Engine's own
+   * health, a different axis entirely from `TaskStorage`'s two operations
+   * and their `StorageFailure` members (Design Notes). A transient failure
+   * leaves this exactly as it was — "nothing is recorded" means nothing
+   * moves, not a reset to `null` — and a success is the only thing that
+   * clears it (Story 6.5's own AC, plumbed here since the state lives in
+   * this story). Unused by any surface until Story 6.5.
+   */
+  readonly modelEngineFailure: PersistentFailureReason | null;
 }
 
 /**
@@ -222,6 +239,18 @@ export type Action =
    * this is that call, dispatched once `resolveModelSuggestion` settles.
    */
   | { readonly type: 'suggestion/arrived'; readonly id: string; readonly suggestion: TaskSuggestion | null }
+  /**
+   * The Model Engine's own health, updated once per attempt (Story 6.4,
+   * AD-4): `'unchanged'` is a no-op (a transient failure records nothing),
+   * `'clear'` sets `modelEngineFailure` to `null` (a success), and a
+   * `PersistentFailureReason` sets it to that reason. Dispatched alongside
+   * `suggestion/arrived` from the same `resolveModelSuggestion` outcome,
+   * never on its own.
+   */
+  | {
+      readonly type: 'model-engine/failure-updated';
+      readonly update: 'clear' | 'unchanged' | PersistentFailureReason;
+    }
   /**
    * Punch: the proposed value of one control, written to its Task field, the
    * control marked `punched` (Story 2.3, AC 1).
@@ -385,6 +414,27 @@ function attachArrivedSuggestion(state: StoreState, id: string, suggestion: Task
   });
   if (!changed) return cleared;
   return { ...cleared, tasks };
+}
+
+/**
+ * `model-engine/failure-updated`'s whole effect (Story 6.4, AD-4): a no-op
+ * on `'unchanged'` (a transient failure records nothing — "nothing is
+ * recorded" means `modelEngineFailure` stays exactly as it was), `null` on
+ * `'clear'` (a success clears the recorded reason), or the reason itself.
+ *
+ * Mirrors every other reducer helper's no-op contract: an update that would
+ * not change the stored value — `'unchanged'`, or a `'clear'` when the field
+ * is already `null`, or the same reason set twice — returns the identical
+ * state object.
+ */
+function updateModelEngineFailure(
+  state: StoreState,
+  update: 'clear' | 'unchanged' | PersistentFailureReason,
+): StoreState {
+  if (update === 'unchanged') return state;
+  const next = update === 'clear' ? null : update;
+  if (state.modelEngineFailure === next) return state;
+  return { ...state, modelEngineFailure: next };
 }
 
 /**
@@ -609,6 +659,8 @@ export function reduce(state: StoreState, action: Action): StoreState {
       return setPendingSuggestion(state, action.id, true);
     case 'suggestion/arrived':
       return attachArrivedSuggestion(state, action.id, action.suggestion);
+    case 'model-engine/failure-updated':
+      return updateModelEngineFailure(state, action.update);
     case 'suggestion/control-punched': {
       // The proposed value lives in `TaskSuggestion` already — read from
       // there rather than trusting the action to carry it, so a stale
@@ -755,6 +807,7 @@ export function initialStoreState(storage: TaskStorage): StoreState {
     writeFailure: null,
     pendingSuggestionTaskIds: new Set(),
     lastReview: null,
+    modelEngineFailure: null,
   };
 }
 
@@ -915,8 +968,9 @@ export function StoreProvider({
       // has already returned, never awaited on this path (FR-8, NFR-1).
       // `resolveModelSuggestion` never throws (its own port contract
       // guarantees `propose` never rejects), so there is nothing to catch.
-      void resolveModelSuggestion(engine, apiKey, text, fallback).then((suggestion) => {
-        dispatch({ type: 'suggestion/arrived', id: pendingTask.id, suggestion });
+      void resolveModelSuggestion(engine, apiKey, text, fallback).then((outcome) => {
+        dispatch({ type: 'suggestion/arrived', id: pendingTask.id, suggestion: outcome.suggestion });
+        dispatch({ type: 'model-engine/failure-updated', update: outcome.failureUpdate });
       });
 
       return pendingTask;
@@ -1079,6 +1133,16 @@ export function useWriteFailure(): StorageFailure | null {
  */
 export function usePendingSuggestionIds(): ReadonlySet<string> {
   return useStore().state.pendingSuggestionTaskIds;
+}
+
+/**
+ * Why the Model Engine stopped working, if it has, latched for the session
+ * (Story 6.4, AD-4). `null` means the last attempt succeeded, or none has
+ * happened yet. Unused by any surface until Story 6.5, the same precedent
+ * `suggestion/requested` already set by sitting unused since Epic 2.
+ */
+export function useModelEngineFailure(): PersistentFailureReason | null {
+  return useStore().state.modelEngineFailure;
 }
 
 /** The capture path: text in, a Task created and persisted, or `null`. */

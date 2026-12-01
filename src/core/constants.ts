@@ -71,3 +71,14 @@ export const SUMMARY_MAX_LENGTH = 80;
  * the adapter's call.
  */
 export const MODEL_ENGINE_CALL_SHAPE = { model: 'claude-haiku-4-5', max_tokens: 256 } as const;
+
+/**
+ * How long a Model Engine call may run before it is aborted (Story 6.4, AD-5).
+ *
+ * This figure is provisional because PRD OQ-1 is unmeasured — no session has
+ * timed a real call against this value, so it is not described anywhere as
+ * measured, verified or confirmed. It is passed as the SDK's own per-request
+ * `timeout` option (`src/adapters/anthropic-engine.ts`), never inlined, so a
+ * later measurement changes one line here.
+ */
+export const MODEL_ENGINE_TIMEOUT_MS = 10_000;

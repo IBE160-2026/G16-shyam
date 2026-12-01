@@ -519,26 +519,34 @@ export const labels = {
    * The legend — a published key for every ink and mark the product uses,
    * closing every long surface (Story 3.3, DESIGN.md Components, UX-DR13).
    *
+   * **Wording taken verbatim from `d6-archive.svg`'s "WHAT THE INKS MEAN"
+   * module** — the one approved mockup frame that actually draws the legend
+   * (found while building Story 3.4; Story 3.3 shipped before this frame was
+   * read and used invented wording, corrected here). The terrain names
+   * (`Open land`, `Thicket`, `Marsh`, `Course`, `Runnable`) are DESIGN.md's
+   * own ink names (Components colour table), not a re-invention.
+   *
    * One name per entry, read beside the reused mark itself (the ladder, the
    * chip, the numeral, the triangle) or a small ink swatch, so nothing here
-   * is conveyed by colour alone (UX-DR20, SC 1.4.1). Archive blue is named
-   * even though the Archive destination does not exist until Story 3.4 — the
-   * legend states a fact about the system's ink vocabulary, not about what
-   * the current surface happens to show.
+   * is conveyed by colour alone (UX-DR20, SC 1.4.1). Archive blue (Marsh) is
+   * named even though the Archive destination does not exist until Story
+   * 3.4 — the legend states a fact about the system's ink vocabulary, not
+   * about what the current surface happens to show.
    */
   legend: {
     /** Names the whole block for assistive technology. */
-    heading: 'LEGEND',
+    heading: 'WHAT THE INKS MEAN',
     entries: {
-      coursePurple: 'Course purple — a proposal awaiting you',
-      dueWeekYellow: 'Due-window yellow — due this week',
-      needAttentionOlive: 'Need Attention olive — past due, not completed',
-      archiveBlue: 'Archive blue — completed work past its retention window',
-      controlPunched: 'Punched — a control resolved as proposed',
-      controlStruck: 'Struck — a control resolved as rejected',
-      startTriangle: 'The start triangle — a course still open on this Task',
-      priorityLadder: 'The priority ladder — three bars, filled to the level',
-      engineChip: 'The engine chip — which engine made this proposal',
+      openLand: 'Open land — due inside this week',
+      thicket: 'Thicket — past due and not completed',
+      marsh: 'Marsh — archived, or an engine not in use',
+      course: 'Course — proposed by an engine, not yours yet',
+      runnable: 'Runnable — settled: nothing proposed, nothing wrong',
+      barLadder: 'Bar ladder — high, medium, low, beside the word',
+      punchedControl: 'Punched control — a part you accepted, in the record',
+      struckControl: 'Struck control — a part you rejected, never re-proposed',
+      startTriangle: 'Start triangle — this task still has a control open',
+      ruleEngine: 'R, Rule Engine — which engine proposed it, named not coloured',
     },
   },
 

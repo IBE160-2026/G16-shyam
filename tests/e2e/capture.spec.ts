@@ -931,9 +931,13 @@ test.describe('the record', () => {
     // (DESIGN.md Do's and Don'ts). Every capture now produces a Suggestion
     // (Story 2.1), so the course panel is purple on purpose, and so is the
     // start triangle beside it — DESIGN.md names it the one other place on a
-    // record that is ever allowed to be purple. This asserts the reservation
-    // holds its new, accurate shape: purple appears only inside those two,
-    // never outside them.
+    // record that is ever allowed to be purple. A third exception joined in
+    // Story 3.3: the published legend's own "Course" and "Start triangle"
+    // entries, which `d6-archive.svg`'s "WHAT THE INKS MEAN" module draws in
+    // the real reserved purple — the legend names the convention by showing
+    // it, not by proposing anything. This asserts the reservation holds its
+    // accurate shape: purple appears only inside those three, never outside
+    // them.
     //
     // The two purples are read off `:root` rather than spelled here. Writing
     // them as literals would put the palette in a second place, outside
@@ -964,7 +968,11 @@ test.describe('the record', () => {
       ];
       const hits: string[] = [];
       for (const element of document.querySelectorAll('*')) {
-        if (element.closest('[data-slot="course-panel"], [data-slot="start-triangle"]') !== null) {
+        if (
+          element.closest(
+            '[data-slot="course-panel"], [data-slot="start-triangle"], [data-slot="legend"]',
+          ) !== null
+        ) {
           continue;
         }
         for (const pseudo of [null, '::before', '::after']) {

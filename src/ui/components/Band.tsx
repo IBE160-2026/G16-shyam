@@ -24,16 +24,30 @@ export interface BandProps {
   readonly count: number;
   /**
    * The band's colour, naming the list it heads (DESIGN.md): yellow for Due
-   * this week, olive for Need Attention, `'none'` for High priority — "none
-   * for the rest," which carries no background tint at all.
+   * this week, olive for Need Attention, blue (Marsh) for Archive
+   * (Story 3.4, AC 7), `'none'` for High priority and every other list —
+   * "none for the rest," which carries no background tint at all.
    */
-  readonly tint: 'due-week' | 'attention' | 'none';
+  readonly tint: 'due-week' | 'attention' | 'archive' | 'none';
 }
 
 const TINT_CLASS: Record<BandProps['tint'], string> = {
   'due-week': 'bg-due-week-pale',
   attention: 'bg-attention-pale',
+  archive: 'bg-inert-pale',
   none: '',
+};
+
+/**
+ * Archive's own text ink, `inert-ink` on `inert-pale` (6.5:1, DESIGN.md
+ * Components), the same measured pair `d6-archive.svg` draws — every other
+ * tint keeps the band's ordinary `ink`.
+ */
+const TEXT_CLASS: Record<BandProps['tint'], string> = {
+  'due-week': 'text-ink',
+  attention: 'text-ink',
+  archive: 'text-inert-ink',
+  none: 'text-ink',
 };
 
 export function Band({ label, count, tint }: BandProps) {
@@ -41,7 +55,7 @@ export function Band({ label, count, tint }: BandProps) {
     <div
       data-slot="band"
       data-tint={tint}
-      className={`flex h-band-height items-center justify-between border-b-[1.2px] border-rule-strong px-[2px] font-family-apparatus font-apparatus text-apparatus uppercase tracking-apparatus-min text-ink ${TINT_CLASS[tint]}`}
+      className={`flex h-band-height items-center justify-between border-b-[1.2px] border-rule-strong px-[2px] font-family-apparatus font-apparatus text-apparatus uppercase tracking-apparatus-min ${TEXT_CLASS[tint]} ${TINT_CLASS[tint]}`}
     >
       <span data-slot="band-label">{label}</span>
       <span data-slot="band-count" className="tabular-nums">

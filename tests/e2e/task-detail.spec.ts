@@ -460,10 +460,10 @@ test.describe('a Task by its address', () => {
 
 test.describe('the shell across routes', () => {
   test('offers only the destinations that exist, and titles each surface', async ({ page }) => {
-    // AC 5: Today, Lists and Settings, and nothing else. Archive arrives in
-    // Epic 3's Story 3.4 as a further entry in the same component — a tab for
-    // a surface that does not exist is the control-that-does-nothing AD-17
-    // rules out.
+    // AC 5: Today, Lists, Archive and Settings, and nothing else — Archive
+    // joined in Story 3.4 as a further entry in the same component. A tab
+    // for a surface that does not exist is the control-that-does-nothing
+    // AD-17 rules out.
     await seed(page, taskDocument([FULL_TASK]));
     await page.goto('/');
 
@@ -471,7 +471,7 @@ test.describe('the shell across routes', () => {
     const destinations = page.locator(
       desktop ? '[data-shell="rail"] li' : '[data-shell="tabbar"] li',
     );
-    await expect(destinations).toHaveCount(3);
+    await expect(destinations).toHaveCount(4);
 
     // Today's own link, marked as current — Task detail and Settings are
     // reached by other means, so only Today carries `aria-current` here.
@@ -497,7 +497,7 @@ test.describe('the shell across routes', () => {
 
     // Still the same destinations, and none is current: Task detail is
     // entered from a record, so the chrome offers it nowhere (UX-DR16).
-    await expect(destinations).toHaveCount(3);
+    await expect(destinations).toHaveCount(4);
     await expect(todayLink).not.toHaveAttribute('aria-current', 'page');
 
     // The title follows the route at both widths, in the slot each frame draws

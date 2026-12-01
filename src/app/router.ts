@@ -37,6 +37,9 @@ export const SETTINGS_ROUTE = { kind: 'settings' } as const;
  */
 export const LISTS_ROUTE = { kind: 'lists' } as const;
 
+/** Archive — completed work past its retention window (Story 3.4, AC 3). */
+export const ARCHIVE_ROUTE = { kind: 'archive' } as const;
+
 /**
  * Where the user is. A closed union, so a surface added later cannot be
  * rendered without this file naming it first.
@@ -50,6 +53,7 @@ export type Route =
   | typeof TODAY_ROUTE
   | typeof SETTINGS_ROUTE
   | typeof LISTS_ROUTE
+  | typeof ARCHIVE_ROUTE
   | { readonly kind: 'task'; readonly id: string }
   | { readonly kind: 'list'; readonly id: string };
 
@@ -65,6 +69,7 @@ export type Route =
 const TODAY_HASH = '#/today';
 const SETTINGS_HASH = '#/settings';
 const LISTS_HASH = '#/lists';
+const ARCHIVE_HASH = '#/archive';
 const TASK_PREFIX = '#/task/';
 const LISTS_PREFIX = '#/lists/';
 
@@ -83,6 +88,8 @@ export function formatRoute(route: Route): string {
       return SETTINGS_HASH;
     case 'lists':
       return LISTS_HASH;
+    case 'archive':
+      return ARCHIVE_HASH;
     case 'task':
       return `${TASK_PREFIX}${encodeURIComponent(route.id)}`;
     case 'list':
@@ -105,6 +112,7 @@ export function formatRoute(route: Route): string {
 export function parseRoute(hash: string): Route {
   if (hash === SETTINGS_HASH) return SETTINGS_ROUTE;
   if (hash === LISTS_HASH) return LISTS_ROUTE;
+  if (hash === ARCHIVE_HASH) return ARCHIVE_ROUTE;
   if (hash.startsWith(TASK_PREFIX)) {
     const raw = hash.slice(TASK_PREFIX.length);
     if (raw === '') return TODAY_ROUTE;

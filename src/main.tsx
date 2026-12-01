@@ -13,6 +13,7 @@ import type { Task } from './core/task';
 import { Shell } from './ui/shell/Shell';
 import { Today } from './ui/today/Today';
 import { Lists } from './ui/lists/Lists';
+import { Archive } from './ui/archive/Archive';
 import { TaskDetail } from './ui/task-detail/TaskDetail';
 import { Settings } from './ui/settings/Settings';
 import { ErrorBoundary } from './ui/components/ErrorBoundary';
@@ -159,6 +160,11 @@ function RoutedSurface({
         // resolves that itself and renders its own index (Boundaries).
         <ErrorBoundary key={`list/${effectiveRoute.id}`}>
           <Lists today={today} tasks={tasks} listId={effectiveRoute.id} />
+        </ErrorBoundary>
+      )}
+      {effectiveRoute.kind === 'archive' && (
+        <ErrorBoundary key="archive">
+          <Archive today={today} tasks={tasks} />
         </ErrorBoundary>
       )}
       {effectiveRoute.kind === 'task' && task !== null && (

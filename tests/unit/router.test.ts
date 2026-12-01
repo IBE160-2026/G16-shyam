@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ARCHIVE_ROUTE,
   LISTS_ROUTE,
   SETTINGS_ROUTE,
   TODAY_ROUTE,
@@ -32,6 +33,7 @@ describe('formatRoute', () => {
     expect(formatRoute(TODAY_ROUTE)).toBe('#/today');
     expect(formatRoute(SETTINGS_ROUTE)).toBe('#/settings');
     expect(formatRoute(LISTS_ROUTE)).toBe('#/lists');
+    expect(formatRoute(ARCHIVE_ROUTE)).toBe('#/archive');
     expect(formatRoute({ kind: 'task', id: TASK_ID })).toBe(`#/task/${TASK_ID}`);
     expect(formatRoute({ kind: 'list', id: 'tag:school' })).toBe('#/lists/tag%3Aschool');
   });
@@ -44,6 +46,7 @@ describe('formatRoute', () => {
       TODAY_ROUTE,
       SETTINGS_ROUTE,
       LISTS_ROUTE,
+      ARCHIVE_ROUTE,
       { kind: 'task', id: 'abc123' } as const,
       { kind: 'list', id: 'abc123' } as const,
     ]) {
@@ -83,6 +86,10 @@ describe('parseRoute', () => {
     expect(parseRoute('#/lists')).toEqual(LISTS_ROUTE);
   });
 
+  it('reads the canonical Archive hash', () => {
+    expect(parseRoute('#/archive')).toEqual(ARCHIVE_ROUTE);
+  });
+
   it('reads a task hash and its id', () => {
     expect(parseRoute(`#/task/${TASK_ID}`)).toEqual({ kind: 'task', id: TASK_ID });
   });
@@ -104,7 +111,7 @@ describe('parseRoute', () => {
     // guess. There is no "route not found" surface in this product, and this is
     // where that decision lives.
     expect(parseRoute('#/nonsense')).toEqual(TODAY_ROUTE);
-    expect(parseRoute('#/archive')).toEqual(TODAY_ROUTE);
+    expect(parseRoute('#/archived')).toEqual(TODAY_ROUTE);
     expect(parseRoute('#/settings/advanced')).toEqual(TODAY_ROUTE);
     expect(parseRoute('#today')).toEqual(TODAY_ROUTE);
     expect(parseRoute('/today')).toEqual(TODAY_ROUTE);
@@ -186,6 +193,7 @@ describe('parse and format', () => {
       TODAY_ROUTE,
       SETTINGS_ROUTE,
       LISTS_ROUTE,
+      ARCHIVE_ROUTE,
       { kind: 'task', id: TASK_ID },
       { kind: 'task', id: 'a/b' },
       { kind: 'task', id: 'a b' },

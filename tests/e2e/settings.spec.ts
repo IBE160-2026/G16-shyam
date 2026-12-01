@@ -1,6 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import { labels } from '../../src/ui/labels';
-import { accessibilityViolations, expectNoHorizontalScroll, expectTargetFloor } from './helpers';
+import { accessibilityViolations, capture, expectNoHorizontalScroll, expectTargetFloor } from './helpers';
 
 /**
  * Settings, in a real browser, at both bound widths (Story 2.6).
@@ -247,5 +247,181 @@ test.describe('settings: Cloud Suggestions', () => {
       'axe-core is evidence, never a conformance claim',
     ).toEqual([]);
     await expectTargetFloor(page);
+  });
+});
+
+/**
+ * The Model Engine's persistent-failure status (Story 6.5, FR-11, UX-DR18).
+ *
+ * Driving `modelEngineFailure` into each non-`null` state needs a real
+ * captured Task against an intercepted Anthropic response, so this reuses
+ * `tests/e2e/model-engine.spec.ts`'s `page.route` interception pattern rather
+ * than inventing a second one — the real `createAnthropicEngine` adapter
+ * classifies the intercepted HTTP status and body into one of the three named
+ * reasons (`src/adapters/anthropic-engine.ts`'s `classifyFailure`).
+ */
+test.describe('settings: the Model Engine persistent-failure status (Story 6.5)', () => {
+  const TYPED_KEY = 'sk-ant-e2e-example-not-a-real-key';
+  const SENTENCE = 'Email the professor about the group project';
+
+  /** Saves a key, turns Cloud Suggestions on, and lands on Today (Story 6.3's own helper, reused). */
+  async function enableCloudSuggestions(page: Page): Promise<void> {
+    await page.goto('/');
+    await page.locator('a[href="#/settings"]:visible').click();
+    await page.getByLabel(labels.settings.apiKey.fieldLabel).fill(TYPED_KEY);
+    await page.locator('[data-action="save-api-key"]').click();
+    await page.locator('[data-action="toggle-cloud-suggestions"]').click();
+    await page.locator('a[href="#/today"]:visible').click();
+  }
+
+  /** Fulfils the one Anthropic request with a controlled HTTP error, shaped the way the real API would send it. */
+  async function interceptAnthropicError(page: Page, status: number, apiMessage: string): Promise<void> {
+    await page.route('https://api.anthropic.com/v1/messages', async (route: Route) => {
+      await route.fulfill({
+        status,
+        contentType: 'application/json',
+        body: JSON.stringify({ type: 'error', error: { type: 'error', message: apiMessage } }),
+      });
+    });
+  }
+
+  /**
+   * Captures a Task against the intercepted failure and waits for the
+   * Model Engine call to actually settle — the Rule Engine's own chip
+   * appearing on the fallback Suggestion is the signal, exactly as
+   * `model-engine.spec.ts`'s own failure case waits — then opens Settings,
+   * where `modelEngineFailure` is now readable.
+   */
+  async function triggerFailureThenOpenSettings(page: Page): Promise<void> {
+    await enableCloudSuggestions(page);
+    await capture(page, SENTENCE);
+    const record = page.locator('li').filter({ hasText: SENTENCE });
+    const chip = record.locator('[data-slot="engine-chip"]');
+    await expect(chip).toContainText(labels.coursePanel.engine.rule);
+    await page.locator('a[href="#/settings"]:visible').click();
+  }
+
+  test('with no persistent failure, Settings renders neither new sentence', async ({ page }) => {
+    await openSettings(page);
+    await expect(page.getByText(labels.settings.modelEngineStatus.notUsed)).toHaveCount(0);
+    await expect(page.getByText(labels.settings.modelEngineStatus.reasons.invalidKey)).toHaveCount(0);
+    await expect(page.getByText(labels.settings.modelEngineStatus.reasons.quotaExhausted)).toHaveCount(0);
+    await expect(page.getByText(labels.settings.modelEngineStatus.reasons.orgForbidsBrowser)).toHaveCount(0);
+  });
+
+  test('an invalid key states the Model Engine is not being used and that the saved key was rejected (AC 1)', async ({
+    page,
+  }) => {
+    await interceptAnthropicError(page, 401, 'invalid x-api-key');
+    await triggerFailureThenOpenSettings(page);
+
+    await expect(page.getByText(labels.settings.modelEngineStatus.notUsed)).toBeVisible();
+    await expect(page.getByText(labels.settings.modelEngineStatus.reasons.invalidKey, { exact: true })).toBeVisible();
+    await expect(page.getByText(labels.settings.engineStatus.ruleEngineServing)).toBeVisible();
+    // Worded apart from the other two reasons (AC 3).
+    await expect(page.getByText(labels.settings.modelEngineStatus.reasons.quotaExhausted)).toHaveCount(0);
+    await expect(page.getByText(labels.settings.modelEngineStatus.reasons.orgForbidsBrowser)).toHaveCount(0);
+  });
+
+  test('an exhausted quota states that the key has run out of credit (AC 1, AC 3)', async ({ page }) => {
+    await interceptAnthropicError(page, 402, 'insufficient credit');
+    await triggerFailureThenOpenSettings(page);
+
+    await expect(page.getByText(labels.settings.modelEngineStatus.notUsed)).toBeVisible();
+    await expect(
+      page.getByText(labels.settings.modelEngineStatus.reasons.quotaExhausted, { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText(labels.settings.engineStatus.ruleEngineServing)).toBeVisible();
+    // Worded apart from the other two reasons (AC 3).
+    await expect(page.getByText(labels.settings.modelEngineStatus.reasons.invalidKey)).toHaveCount(0);
+    await expect(page.getByText(labels.settings.modelEngineStatus.reasons.orgForbidsBrowser)).toHaveCount(0);
+  });
+
+  test('an organization that forbids browser calls is worded with no suggestion of a fix (AC 2)', async ({
+    page,
+  }) => {
+    await interceptAnthropicError(page, 401, 'Your organization does not permit browser-based API calls.');
+    await triggerFailureThenOpenSettings(page);
+
+    await expect(page.getByText(labels.settings.modelEngineStatus.notUsed)).toBeVisible();
+    // The exact string, not a substring — a later edit that quietly added a
+    // second clause suggesting a fix must fail this assertion.
+    const sentence = page.getByText(labels.settings.modelEngineStatus.reasons.orgForbidsBrowser, { exact: true });
+    await expect(sentence).toBeVisible();
+    await expect(sentence).toHaveText(labels.settings.modelEngineStatus.reasons.orgForbidsBrowser);
+    await expect(page.getByText(labels.settings.engineStatus.ruleEngineServing)).toBeVisible();
+    // Worded apart from the other two reasons (AC 3).
+    await expect(page.getByText(labels.settings.modelEngineStatus.reasons.invalidKey)).toHaveCount(0);
+    await expect(page.getByText(labels.settings.modelEngineStatus.reasons.quotaExhausted)).toHaveCount(0);
+  });
+
+  test('a persistent failure is surfaced only in Settings, never on Today (AC 4)', async ({ page }) => {
+    await interceptAnthropicError(page, 401, 'invalid x-api-key');
+    await enableCloudSuggestions(page);
+    await capture(page, SENTENCE);
+    const record = page.locator('li').filter({ hasText: SENTENCE });
+    const chip = record.locator('[data-slot="engine-chip"]');
+    await expect(chip).toContainText(labels.coursePanel.engine.rule);
+
+    // Still on Today: no popup, banner, toast or badge anywhere on the page.
+    await expect(page.getByText(labels.settings.modelEngineStatus.notUsed)).toHaveCount(0);
+    await expect(page.getByText(labels.settings.modelEngineStatus.reasons.invalidKey)).toHaveCount(0);
+
+    // Settings itself does state it, confirming the failure really was recorded.
+    await page.locator('a[href="#/settings"]:visible').click();
+    await expect(page.getByText(labels.settings.modelEngineStatus.notUsed)).toBeVisible();
+  });
+
+  test('the status clears once the cause resolves, with nothing to dismiss (AC 5)', async ({ page }) => {
+    // The first call fails with an invalid key; every call after it
+    // succeeds — the same single `page.route` handler answers both, so this
+    // is one continuing session reading its own corrected state, not two
+    // independent runs.
+    let calls = 0;
+    await page.route('https://api.anthropic.com/v1/messages', async (route: Route) => {
+      calls += 1;
+      if (calls === 1) {
+        await route.fulfill({
+          status: 401,
+          contentType: 'application/json',
+          body: JSON.stringify({ type: 'error', error: { type: 'error', message: 'invalid x-api-key' } }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: 'msg_e2e_recover',
+          type: 'message',
+          role: 'assistant',
+          model: 'claude-haiku-4-5',
+          content: [{ type: 'text', text: JSON.stringify({ tags: [], priority: 'medium', summary: 'ok' }) }],
+          stop_reason: 'end_turn',
+          stop_sequence: null,
+          usage: { input_tokens: 10, output_tokens: 10 },
+        }),
+      });
+    });
+
+    await enableCloudSuggestions(page);
+    await capture(page, SENTENCE);
+    const firstRecord = page.locator('li').filter({ hasText: SENTENCE });
+    await expect(firstRecord.locator('[data-slot="engine-chip"]')).toContainText(labels.coursePanel.engine.rule);
+
+    await page.locator('a[href="#/settings"]:visible').click();
+    await expect(page.getByText(labels.settings.modelEngineStatus.notUsed)).toBeVisible();
+
+    // A second capture succeeds — the cause is resolved.
+    await page.locator('a[href="#/today"]:visible').click();
+    const secondSentence = 'Second task, after the key works again';
+    await capture(page, secondSentence);
+    const secondRecord = page.locator('li').filter({ hasText: secondSentence });
+    await expect(secondRecord.locator('[data-slot="engine-chip"]')).toContainText(labels.coursePanel.engine.model);
+
+    // The status is gone — nothing was clicked to dismiss it.
+    await page.locator('a[href="#/settings"]:visible').click();
+    await expect(page.getByText(labels.settings.modelEngineStatus.notUsed)).toHaveCount(0);
+    await expect(page.getByText(labels.settings.modelEngineStatus.reasons.invalidKey)).toHaveCount(0);
   });
 });

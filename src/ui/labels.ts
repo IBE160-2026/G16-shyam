@@ -378,6 +378,29 @@ export const labels = {
       ruleEngineServing: 'The Rule Engine is serving Suggestions on this device.',
     },
     /**
+     * The Model Engine's persistent-failure status (Story 6.5, FR-11,
+     * UX-DR18) — rendered only while `modelEngineFailure` is non-`null`
+     * (`Settings.tsx`'s own conditional). `notUsed` is the first of the two
+     * sentences; `reasons` supplies the second, one member per
+     * `PersistentFailureReason` so a reason added to that type without a
+     * sentence here is a type error in `Settings.tsx`'s exhaustive mapping
+     * rather than a silent gap.
+     *
+     * Worded apart from one another on purpose (Boundaries) — no shared
+     * sentence stem a reader could mistake for the same message with a word
+     * swapped — and `orgForbidsBrowser` stops at the fact with no second
+     * clause suggesting a fix, because nothing the user does will help (the
+     * key is valid; the organization's policy is what blocks it).
+     */
+    modelEngineStatus: {
+      notUsed: 'The Model Engine is not being used.',
+      reasons: {
+        invalidKey: 'The saved key was rejected.',
+        quotaExhausted: 'This key has run out of credit.',
+        orgForbidsBrowser: 'This organization does not allow calls from a browser.',
+      },
+    },
+    /**
      * The API Key field and its two controls (Story 6.1, AC 1, AC 2, AD-6,
      * AD-8). The value typed into the field is never echoed anywhere else —
      * `type="password"` on the input is the only place it is ever rendered,

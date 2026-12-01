@@ -10,7 +10,7 @@ import {
   createSettingsStorage,
   createTaskStorage,
 } from './adapters/local-storage';
-import { StoreProvider, useTasks } from './app/store';
+import { StoreProvider, useModelEngineFailure, useTasks } from './app/store';
 import { TODAY_ROUTE, useRoute, type Route } from './app/router';
 import { useToday } from './app/use-today';
 import { useInstallPrompt, type InstallPrompt } from './app/use-install-prompt';
@@ -173,6 +173,13 @@ function RoutedSurface({
   cloudSuggestions: UseCloudSuggestions;
 }) {
   const tasks = useTasks();
+  // Read here, alongside `tasks`, rather than in `App()` (Story 6.5): both
+  // read the store through context, which only exists for `StoreProvider`'s
+  // descendants — `App()` constructs the provider in the same return it
+  // would need to read from, so it is never one of them. `install`/`apiKey`/
+  // `cloudSuggestions` have no such constraint, which is why only this value
+  // is read down here instead.
+  const modelEngineFailure = useModelEngineFailure();
   const task = route.kind === 'task' ? findRoutedTask(route, tasks) : null;
   // Before Settings existed, "task is null" and "route.kind !== 'task'" were
   // the same condition — every non-task route was Today. Settings breaks that
@@ -198,6 +205,7 @@ function RoutedSurface({
             onClearApiKey={apiKey.clearKey}
             hasCloudSuggestions={cloudSuggestions.enabled}
             onToggleCloudSuggestions={cloudSuggestions.toggle}
+            modelEngineFailure={modelEngineFailure}
           />
         </ErrorBoundary>
       )}

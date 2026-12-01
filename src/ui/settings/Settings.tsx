@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useReadFailure, useWriteFailure } from '../../app/store';
+import type { PersistentFailureReason } from '../../core/suggestion';
 import type { StorageFailure } from '../../ports/storage';
 import { labels } from '../labels';
 
@@ -44,6 +45,33 @@ export interface SettingsProps {
   hasCloudSuggestions: boolean;
   /** Flips Cloud Suggestions and persists the new value. */
   onToggleCloudSuggestions: () => void;
+  /**
+   * Why the Model Engine stopped working, if it has (Story 6.4, Story 6.5,
+   * FR-11). `null` means the last attempt succeeded, or none has happened
+   * yet — the two new sentences `modelEngineStatusMessages` supplies are
+   * rendered only while this is non-`null`, and they disappear the moment it
+   * returns to `null`, with nothing for the user to dismiss.
+   */
+  modelEngineFailure: PersistentFailureReason | null;
+}
+
+/**
+ * The two sentences for one `PersistentFailureReason` (Story 6.5, AC 1-3): the
+ * Model Engine is not being used, and the reason, worded apart from the other
+ * two reasons. An exhaustive switch, so a reason added to the type without a
+ * sentence here is a type error rather than a silent gap — the same contract
+ * `storageFailureMessage` above already keeps for `StorageFailure`.
+ */
+export function modelEngineStatusMessages(reason: PersistentFailureReason): readonly [string, string] {
+  const words = labels.settings.modelEngineStatus;
+  switch (reason) {
+    case 'invalid_key':
+      return [words.notUsed, words.reasons.invalidKey];
+    case 'quota_exhausted':
+      return [words.notUsed, words.reasons.quotaExhausted];
+    case 'org_forbids_browser':
+      return [words.notUsed, words.reasons.orgForbidsBrowser];
+  }
 }
 
 /**
@@ -92,6 +120,7 @@ export function Settings({
   onClearApiKey,
   hasCloudSuggestions,
   onToggleCloudSuggestions,
+  modelEngineFailure,
 }: SettingsProps) {
   const words = labels.settings;
   const readFailure = useReadFailure();
@@ -116,6 +145,15 @@ export function Settings({
         {/* Engine status — always present, never framed as an error (AC 1, AC 2). */}
         <Section heading={words.headings.engine}>
           <p>{hasApiKey ? words.engineStatus.keyStored : words.engineStatus.noKeyConfigured}</p>
+          {/*
+            The Model Engine's persistent-failure status (Story 6.5, AC 1-4,
+            AC 6) — two plain-fact sentences, rendered only while a failure is
+            recorded, and gone the instant it clears to `null` (nothing to
+            dismiss). This is the only place in the product either sentence
+            is ever rendered.
+          */}
+          {modelEngineFailure !== null &&
+            modelEngineStatusMessages(modelEngineFailure).map((sentence) => <p key={sentence}>{sentence}</p>)}
           <p>{words.engineStatus.ruleEngineServing}</p>
           {hasApiKey ? (
             <button

@@ -57,7 +57,7 @@ development_status:
 
   epic-3: in-progress
   3-1-today-shows-the-three-derived-lists: done
-  3-2-a-list-per-tag-and-every-list-in-one-place: backlog
+  3-2-a-list-per-tag-and-every-list-in-one-place: done
   3-3-the-legend-publishes-what-every-mark-means: backlog
   3-4-completed-work-leaves-the-list-and-lands-in-archive: backlog
   epic-3-retrospective: optional

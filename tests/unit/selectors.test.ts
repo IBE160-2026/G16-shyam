@@ -4,12 +4,16 @@ import {
   DAYS_PER_WEEK,
   WEEK_START_DAY,
   endOfWeek,
+  hasTag,
+  isActiveHighPriority,
   isArchived,
   isCompleted,
   isDueThisWeek,
   isHighPriority,
   isPastDue,
+  isUntagged,
   startOfWeek,
+  tagsInUse,
 } from '../../src/core/selectors';
 import { DEFAULT_RETENTION_DAYS } from '../../src/core/constants';
 import { createTask, type Task } from '../../src/core/task';
@@ -336,5 +340,88 @@ describe('isHighPriority', () => {
     // nothing about "today" changes what this predicate answers.
     expect(isHighPriority(taskWith({ priority: 'high', completedAt: '2026-01-01' }))).toBe(true);
     expect(isHighPriority(taskWith({ priority: 'high', dueDate: '2020-01-01' }))).toBe(true);
+  });
+});
+
+/**
+ * Story 3.2's four additions: the two membership predicates the Lists
+ * destination needs that Story 3.1 did not (`isUntagged`, `hasTag`), the
+ * derived Tag enumeration (`tagsInUse`), and the High priority composition
+ * extracted out of `Today.tsx` so both surfaces share one definition (AD-9).
+ */
+
+describe('isActiveHighPriority', () => {
+  it('is true for a not-completed, high-priority Task', () => {
+    expect(isActiveHighPriority(taskWith({ priority: 'high' }))).toBe(true);
+  });
+
+  it('is false once the Task is completed, even at high priority', () => {
+    // This is the one case `isHighPriority` alone answers wrong for Today's
+    // own list — the whole reason this wrapper exists (Story 3.1 AC 5).
+    expect(
+      isActiveHighPriority(taskWith({ priority: 'high', completedAt: '2026-11-10' })),
+    ).toBe(false);
+  });
+
+  it('is false for medium or low priority, completed or not', () => {
+    expect(isActiveHighPriority(taskWith({ priority: 'medium' }))).toBe(false);
+    expect(isActiveHighPriority(taskWith({ priority: 'low', completedAt: '2026-11-10' }))).toBe(
+      false,
+    );
+  });
+});
+
+describe('isUntagged', () => {
+  it('is true only for a Task with no Tags at all', () => {
+    expect(isUntagged(taskWith({ tags: [] }))).toBe(true);
+    expect(isUntagged(taskWith({ tags: ['school'] }))).toBe(false);
+    expect(isUntagged(taskWith({ tags: ['school', 'group'] }))).toBe(false);
+  });
+});
+
+describe('hasTag', () => {
+  it('is true exactly when the Tag is carried', () => {
+    expect(hasTag(taskWith({ tags: ['school', 'group'] }), 'school')).toBe(true);
+    expect(hasTag(taskWith({ tags: ['school'] }), 'group')).toBe(false);
+    expect(hasTag(taskWith({ tags: [] }), 'school')).toBe(false);
+  });
+
+  it('is exact-string and case-sensitive, with no normalization (Boundaries)', () => {
+    expect(hasTag(taskWith({ tags: ['School'] }), 'school')).toBe(false);
+    expect(hasTag(taskWith({ tags: [' school'] }), 'school')).toBe(false);
+    expect(hasTag(taskWith({ tags: ['school'] }), 'School')).toBe(false);
+  });
+});
+
+describe('tagsInUse', () => {
+  it('is empty for no Tasks, and for Tasks carrying no Tags', () => {
+    expect(tagsInUse([])).toEqual([]);
+    expect(tagsInUse([taskWith({ tags: [] })])).toEqual([]);
+  });
+
+  it('is every distinct Tag across the Tasks, sorted', () => {
+    const tasks = [
+      taskWith({ tags: ['work', 'school'] }),
+      taskWith({ tags: ['personal'] }),
+      taskWith({ tags: [] }),
+    ];
+    expect(tagsInUse(tasks)).toEqual(['personal', 'school', 'work']);
+  });
+
+  it('lists a Tag once, however many Tasks carry it', () => {
+    const tasks = [taskWith({ tags: ['school'] }), taskWith({ tags: ['school', 'group'] })];
+    expect(tagsInUse(tasks)).toEqual(['group', 'school']);
+  });
+
+  it('is exact-string and case-sensitive — two differently-cased spellings are two entries', () => {
+    const tasks = [taskWith({ tags: ['School'] }), taskWith({ tags: ['school'] })];
+    expect(tagsInUse(tasks)).toEqual(['School', 'school']);
+  });
+
+  it('skips an empty-string Tag rather than surfacing an unlabeled entry', () => {
+    // `readTags` validates "is a string", not "is non-empty" — reachable via
+    // a hand-edited or corrupted document, never through the normal UI.
+    const tasks = [taskWith({ tags: ['', 'school'] }), taskWith({ tags: [''] })];
+    expect(tagsInUse(tasks)).toEqual(['school']);
   });
 });

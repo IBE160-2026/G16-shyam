@@ -31,6 +31,13 @@ export const TODAY_ROUTE = { kind: 'today' } as const;
 export const SETTINGS_ROUTE = { kind: 'settings' } as const;
 
 /**
+ * Lists — the index enumerating every list the product derives from a Task's
+ * Tags (Story 3.2, AC 4, AC 5). The same route a `{kind:'list', id}` falls
+ * back to when its id does not resolve (Boundaries).
+ */
+export const LISTS_ROUTE = { kind: 'lists' } as const;
+
+/**
  * Where the user is. A closed union, so a surface added later cannot be
  * rendered without this file naming it first.
  *
@@ -42,20 +49,24 @@ export const SETTINGS_ROUTE = { kind: 'settings' } as const;
 export type Route =
   | typeof TODAY_ROUTE
   | typeof SETTINGS_ROUTE
-  | { readonly kind: 'task'; readonly id: string };
+  | typeof LISTS_ROUTE
+  | { readonly kind: 'task'; readonly id: string }
+  | { readonly kind: 'list'; readonly id: string };
 
 /**
  * The route prefixes, spelled once.
  *
- * `#/today`, `#/settings` and `#/task/<id>` are the only literals in the
- * product, and they are here rather than at each call site so the record's
- * link and the shell's destination cannot disagree about the spelling.
- * Neither is a bare `#` followed by hex digits, so `scripts/check-hex.mjs` has
- * nothing to say about them.
+ * `#/today`, `#/settings`, `#/lists`, `#/task/<id>` and `#/lists/<id>` are the
+ * only literals in the product, and they are here rather than at each call
+ * site so the record's link and the shell's destination cannot disagree about
+ * the spelling. None is a bare `#` followed by hex digits, so
+ * `scripts/check-hex.mjs` has nothing to say about them.
  */
 const TODAY_HASH = '#/today';
 const SETTINGS_HASH = '#/settings';
+const LISTS_HASH = '#/lists';
 const TASK_PREFIX = '#/task/';
+const LISTS_PREFIX = '#/lists/';
 
 /**
  * The hash for `route`, ready to put in an `href`.
@@ -70,8 +81,12 @@ export function formatRoute(route: Route): string {
       return TODAY_HASH;
     case 'settings':
       return SETTINGS_HASH;
+    case 'lists':
+      return LISTS_HASH;
     case 'task':
       return `${TASK_PREFIX}${encodeURIComponent(route.id)}`;
+    case 'list':
+      return `${LISTS_PREFIX}${encodeURIComponent(route.id)}`;
   }
 }
 
@@ -89,10 +104,18 @@ export function formatRoute(route: Route): string {
  */
 export function parseRoute(hash: string): Route {
   if (hash === SETTINGS_HASH) return SETTINGS_ROUTE;
+  if (hash === LISTS_HASH) return LISTS_ROUTE;
   if (hash.startsWith(TASK_PREFIX)) {
     const raw = hash.slice(TASK_PREFIX.length);
     if (raw === '') return TODAY_ROUTE;
     return { kind: 'task', id: decodeId(raw) };
+  }
+  if (hash.startsWith(LISTS_PREFIX)) {
+    const raw = hash.slice(LISTS_PREFIX.length);
+    // An empty id after the prefix is the index, same as an empty task id
+    // resolving to Today above — a list route carries an id by definition.
+    if (raw === '') return LISTS_ROUTE;
+    return { kind: 'list', id: decodeId(raw) };
   }
   return TODAY_ROUTE;
 }

@@ -1,6 +1,6 @@
 import { DEFAULT_RETENTION_DAYS } from '../../core/constants';
 import { formatFullDate, type LocalDate } from '../../core/localdate';
-import { isArchived, isCompleted, isDueThisWeek, isHighPriority, isPastDue } from '../../core/selectors';
+import { isActiveHighPriority, isArchived, isDueThisWeek, isPastDue } from '../../core/selectors';
 import type { Task } from '../../core/task';
 import { useTasks } from '../../app/store';
 import { Band } from '../components/Band';
@@ -135,12 +135,9 @@ function TodayWorkArea({ today, tasks }: TodayWorkAreaProps) {
   // instant it is completed — but `isHighPriority` takes no date argument
   // and nothing else (Boundaries): it stays `task.priority === 'high'`, a
   // pure fact about the field, with no opinion about completion. So the
-  // exclusion is composed here, at the one call site that decides list
-  // *membership*, rather than folded into the predicate itself — the same
-  // split `isDueThisWeek` and `isPastDue` already draw between "what the
-  // field says" and "what today's lists show".
-  const isActiveHighPriority = (task: Task): boolean => isHighPriority(task) && !isCompleted(task);
-
+  // exclusion is composed in `core/selectors.ts`'s `isActiveHighPriority`
+  // (AD-9) rather than inline here, which is what lets `Lists.tsx` share this
+  // surface's exact definition instead of risking a second one that drifts.
   const dueThisWeek = tasks.filter((task) => isDueThisWeek(task, today));
   const needAttention = tasks.filter((task) => isPastDue(task, today));
   const highPriority = tasks.filter((task) => isActiveHighPriority(task));

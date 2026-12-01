@@ -63,6 +63,17 @@ export const labels = {
       rail: 'Settings',
       title: 'SETTINGS',
     },
+    /**
+     * Lists — a destination, added this story (Story 3.2, AC 4, AC 5). One
+     * static title for both the index and an opened list: the specific
+     * list's own name is the opened list's own `Band` label, never
+     * duplicated into the shell header (Boundaries).
+     */
+    lists: {
+      tab: 'LISTS',
+      rail: 'Lists',
+      title: 'LISTS',
+    },
   },
 
   /**
@@ -119,6 +130,19 @@ export const labels = {
       needAttention: 'Need Attention',
       highPriority: 'High priority',
     },
+  },
+
+  /**
+   * Lists — the destination enumerating every list the product derives from
+   * a Task's Tags (Story 3.2, FR-14, AC 4). The three Smart List labels above
+   * are reused as-is; these are the two fixed, non-Smart-List labels this
+   * story adds.
+   */
+  lists: {
+    /** The unfiltered `listed` array itself, needing no predicate (Boundaries). */
+    allTasks: 'All tasks',
+    /** `isUntagged`'s own list — a Task with `tags: []` (FR-14). */
+    untagged: 'Untagged',
   },
 
   /**

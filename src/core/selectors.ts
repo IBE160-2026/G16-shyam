@@ -187,3 +187,65 @@ export function isPastDue(task: Task, today: LocalDate): boolean {
 export function isHighPriority(task: Task): boolean {
   return task.priority === 'high';
 }
+
+/**
+ * `isHighPriority`, with Story 3.1's completion exclusion folded in (FR-13,
+ * Story 3.1 AC 5, Story 3.2) — the composition `Today.tsx`'s High priority
+ * Smart List already applies, extracted so `Lists.tsx` reads the same answer
+ * rather than a second copy of the same two-predicate `&&` (AD-9).
+ *
+ * `isHighPriority` itself is unchanged and untouched (Boundaries): this wraps
+ * it rather than editing what it answers.
+ */
+export function isActiveHighPriority(task: Task): boolean {
+  return isHighPriority(task) && !isCompleted(task);
+}
+
+/**
+ * Whether `task` carries no Tags at all (FR-14) — "Untagged"'s whole
+ * membership rule.
+ *
+ * Exactly `task.tags.length === 0`. No date argument and no completion
+ * check: Untagged is a fact about the field, the same unadorned shape
+ * `isHighPriority` takes for Priority.
+ */
+export function isUntagged(task: Task): boolean {
+  return task.tags.length === 0;
+}
+
+/**
+ * Whether `task` carries `tag`, exact-string and case-sensitive (FR-14).
+ *
+ * No normalization, no trimming, no case-folding: `tag` is compared exactly
+ * as `core/task.ts`'s `readTags` stores it, which is the existing convention
+ * this predicate is not the place to depart from (Boundaries).
+ */
+export function hasTag(task: Task, tag: string): boolean {
+  return task.tags.includes(tag);
+}
+
+/**
+ * Every distinct Tag carried by at least one of `tasks`, sorted for a stable
+ * render and test order (FR-14, Story 3.2 AC 1–2).
+ *
+ * A derived enumeration, not a membership predicate itself (Boundaries): the
+ * caller decides which Tasks are eligible — `Lists.tsx` passes the same
+ * non-archived `listed` array `Today.tsx` already filters — and this only
+ * names what is left after that filter runs. Exact-string, case-sensitive,
+ * same as `hasTag`: no two differently-cased spellings of a Tag are folded
+ * into one entry here.
+ */
+export function tagsInUse(tasks: readonly Task[]): readonly string[] {
+  const tags = new Set<string>();
+  for (const task of tasks) {
+    for (const tag of task.tags) {
+      // `readTags` validates "is a string", not "is non-empty" — an empty
+      // string is skipped rather than added, so a corrupted or hand-edited
+      // document carrying `tags: ['']` cannot surface an unlabeled list row
+      // with id `tag:`.
+      if (tag === '') continue;
+      tags.add(tag);
+    }
+  }
+  return [...tags].sort();
+}

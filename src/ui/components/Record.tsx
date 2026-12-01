@@ -265,8 +265,14 @@ export interface RecordProps {
    * share one DOM id — without it, both pills would target the same
    * `aria-labelledby` id and one of the two overlays would resolve to no
    * accessible name at all.
+   *
+   * Widened to `string` (Story 3.2): `Today.tsx`'s four callers above are
+   * unaffected — they still pass one of those four literals — but
+   * `Lists.tsx` supplies its own distinct values (the five fixed list ids
+   * and each `tag:`-prefixed one) without this type needing to grow a case
+   * every time a new list exists.
    */
-  listContext: 'due-this-week' | 'need-attention' | 'high-priority' | 'remainder';
+  listContext: string;
 }
 
 export function Record({ task, today, listContext }: RecordProps) {
@@ -277,12 +283,17 @@ export function Record({ task, today, listContext }: RecordProps) {
   // case a Task renders twice at once (the Due-this-week/Need-Attention
   // overlap) — see `listContext`'s own doc comment above.
   //
-  // Percent-encoded, because `aria-labelledby` is a **space-separated token
-  // list**: `validateTask` admits any non-empty string as an id, so a stored id
-  // containing a space would split into two tokens, neither of which resolves,
-  // and the link would lose its accessible name entirely. Encoding also leaves
-  // the attribute free of the characters a CSS id selector would have to escape.
-  const sentenceId = `sentence-${listContext}-${encodeURIComponent(task.id)}`;
+  // Both halves percent-encoded, because `aria-labelledby` is a
+  // **space-separated token list**: `validateTask` admits any non-empty
+  // string as an id, so a stored id containing a space would split into two
+  // tokens, neither of which resolves, and the link would lose its
+  // accessible name entirely. `listContext` needs the same treatment since
+  // Story 3.2 widened it to `string` — a Tag-derived list carries
+  // `tag:${tagName}` for arbitrary free-text Tags, and a Tag containing
+  // whitespace (`"school work"`) would otherwise split the id the same way.
+  // Encoding also leaves the attribute free of the characters a CSS id
+  // selector would have to escape.
+  const sentenceId = `sentence-${encodeURIComponent(listContext)}-${encodeURIComponent(task.id)}`;
 
   // A completed record keeps its place in the list for the whole retention
   // window (AC 4), so Epic 1 has to draw a state no approved Today frame does.
@@ -402,13 +413,41 @@ export function Record({ task, today, listContext }: RecordProps) {
               `attention-pale` is the patch ground for a Tag that exists. Tags
               are proposed in Epic 2 and added by hand in Story 1.5.
             */}
-            <span
-              data-slot="tag-patch"
-              data-tags={task.tags.length}
-              className="shrink-0 font-family-apparatus font-apparatus text-apparatus uppercase tracking-apparatus-min text-ink-secondary"
-            >
-              {labels.record.noTag}
-            </span>
+            {task.tags.length === 0 ? (
+              <span
+                data-slot="tag-patch"
+                data-tags={task.tags.length}
+                className="shrink-0 font-family-apparatus font-apparatus text-apparatus uppercase tracking-apparatus-min text-ink-secondary"
+              >
+                {labels.record.noTag}
+              </span>
+            ) : (
+              // A Tag renders as one `attention-pale` terrain-patch rectangle
+              // naming its context, never colour alone (AC 6, DESIGN.md).
+              // Multiple Tags join into the one rectangle, the same comma-join
+              // Task detail already uses for its own Tags field, rather than
+              // one patch per Tag — no drawn precedent shows more than one
+              // (Design Notes).
+              <span
+                data-slot="tag-patch"
+                data-tags={task.tags.length}
+                // Tags are unvalidated free text (Task detail's unvalidated
+                // comma-split field), so a long value — or several of them —
+                // could otherwise push this row past 360 px and break the
+                // no-horizontal-scroll invariant. `max-w` plus `truncate`
+                // caps it at a share of the row the other apparatus slots
+                // never need; `shrink-0` alone (as the "NO TAG" branch still
+                // uses, since that text is short and fixed) is not enough
+                // once the content itself is unbounded.
+                className={`${DUE_SLOT} max-w-[120px] truncate bg-attention-pale text-ink`}
+              >
+                {/* Deduped for display only — a Task with a duplicate Tag
+                    (reachable via Task detail's unvalidated comma-split
+                    field) still stores the duplicate; only what is shown
+                    here collapses to one occurrence per distinct Tag. */}
+                {[...new Set(task.tags)].join(labels.taskDetail.tagSeparator)}
+              </span>
+            )}
 
             <PriorityLadder priority={task.priority} />
 

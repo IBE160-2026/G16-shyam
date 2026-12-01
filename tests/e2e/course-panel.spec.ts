@@ -361,3 +361,131 @@ test.describe('undo the last accepted control (Story 2.4)', () => {
     await expect(secondRow.locator('[data-slot="course-panel"]')).toBeVisible();
   });
 });
+
+test.describe('Punch all and Strike all (Story 2.5)', () => {
+  test('Punch all resolves all three controls in one tap, matching their fields, then undoes in one step (AC 1, AC 3)', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await capture(page, SENTENCE);
+
+    const panel = page.locator('[data-slot="course-panel"]');
+    await expect(panel.locator('[data-slot="punch-all"]')).toBeVisible();
+    await expect(panel.locator('[data-slot="strike-all"]')).toBeVisible();
+
+    await panel.locator('[data-slot="punch-all"]').click();
+
+    await expect(panel.locator('[data-control="1"]')).toHaveAttribute('data-state', 'punched');
+    await expect(panel.locator('[data-control="2"]')).toHaveAttribute('data-state', 'punched');
+    await expect(panel.locator('[data-control="3"]')).toHaveAttribute('data-state', 'punched');
+
+    await expect(async () => {
+      expect(await storedTags(page)).toEqual(['school']);
+    }).toPass();
+    const record = page.locator('[data-record]').first();
+    await expect(record.locator('[data-slot="priority"]')).toContainText(labels.record.priority.high);
+
+    // Every control is punched, but Punch all left one combined `lastReview`
+    // behind — the panel stays mounted with an Undo offered beside every
+    // control, exactly as a single punch leaves it (Story 2.4's own AC 2),
+    // never unmounting out from under the undo this story's AC 3 promises.
+    await expect(panel).toBeVisible();
+    await expect(panel.locator('[data-control="1"] [data-slot="undo"]')).toBeVisible();
+
+    expect(
+      await accessibilityViolations(page),
+      'axe-core is evidence, never a conformance claim',
+    ).toEqual([]);
+  });
+
+  test('Strike all resolves all three controls with no field changes (AC 2)', async ({ page }) => {
+    await page.goto('/');
+    await capture(page, SENTENCE);
+
+    const record = page.locator('[data-record]').first();
+    const panel = page.locator('[data-slot="course-panel"]');
+    await panel.locator('[data-slot="strike-all"]').click();
+
+    // Strike all touches no `lastReview` (unlike Punch all): with every
+    // control now struck and nothing undoable, the panel unmounts the
+    // instant the last one resolves, same as Story 2.3's AC 6 — so the
+    // struck state is read where it is visible: the panel is gone, not
+    // merely hidden.
+    await expect(panel).toHaveCount(0);
+    await expect(record.locator('[data-slot="open"]')).toBeFocused();
+
+    // No field moved: nothing this sentence proposes was ever applied.
+    expect(await storedTags(page)).toEqual([]);
+    await expect(record.locator('[data-slot="sentence"]')).toHaveText(SENTENCE);
+
+    expect(
+      await accessibilityViolations(page),
+      'axe-core is evidence, never a conformance claim',
+    ).toEqual([]);
+  });
+
+  test('Punch all undoes all three fields and controls in one step (AC 3)', async ({ page }) => {
+    await page.goto('/');
+    await capture(page, SENTENCE);
+
+    const panel = page.locator('[data-slot="course-panel"]');
+    await panel.locator('[data-slot="punch-all"]').click();
+
+    // Each punched control carries its own Undo button, but every one of
+    // them triggers the same single `lastReview` slot — pressing any one
+    // reverts all three (AC 3).
+    const undo = panel.locator('[data-control="1"] [data-slot="undo"]');
+    await expect(undo).toBeVisible();
+    await undo.click();
+
+    await expect(panel.locator('[data-control="1"]')).toHaveAttribute('data-state', 'open');
+    await expect(panel.locator('[data-control="2"]')).toHaveAttribute('data-state', 'open');
+    await expect(panel.locator('[data-control="3"]')).toHaveAttribute('data-state', 'open');
+
+    await expect(async () => {
+      expect(await storedTags(page)).toEqual([]);
+    }).toPass();
+    const record = page.locator('[data-record]').first();
+    await expect(record.locator('[data-slot="priority"]')).toContainText(labels.record.priority.medium);
+
+    // The buttons are back, every control open again.
+    await expect(panel.locator('[data-slot="punch-all"]')).toBeVisible();
+    await expect(panel.locator('[data-slot="strike-all"]')).toBeVisible();
+  });
+
+  test('Punch all / Strike all are absent once every control is resolved (AC 4)', async ({ page }) => {
+    await page.goto('/');
+    await capture(page, SENTENCE);
+
+    const panel = page.locator('[data-slot="course-panel"]');
+    await panel.locator('[data-slot="strike-all"]').click();
+
+    // Every control resolved; the panel itself unmounts (Story 2.3's AC 6),
+    // taking Punch all / Strike all with it.
+    await expect(panel).toHaveCount(0);
+  });
+
+  test('Punch all and Strike all are plain outline controls, same row, same size as the three controls (AC 4)', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await capture(page, SENTENCE);
+
+    const panel = page.locator('[data-slot="course-panel"]');
+    const punchAll = panel.locator('[data-slot="punch-all"]');
+    const strikeAll = panel.locator('[data-slot="strike-all"]');
+    const punchFirst = panel.locator('[data-control="1"] [data-slot="punch"]');
+
+    const punchAllBox = await punchAll.boundingBox();
+    const strikeAllBox = await strikeAll.boundingBox();
+    const punchFirstBox = await punchFirst.boundingBox();
+    expect(punchAllBox?.height).toBeCloseTo(punchFirstBox?.height ?? -1, 0);
+    expect(strikeAllBox?.height).toBeCloseTo(punchFirstBox?.height ?? -1, 0);
+
+    // Both share the same row.
+    expect(punchAllBox?.y).toBeCloseTo(strikeAllBox?.y ?? -1, 0);
+
+    expect(labels.coursePanel.actions.punchAll).toBe('Punch all');
+    expect(labels.coursePanel.actions.strikeAll).toBe('Strike all');
+  });
+});

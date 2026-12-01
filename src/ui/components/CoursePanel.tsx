@@ -3,7 +3,9 @@ import {
   useEditSuggestionControl,
   useEditTaskField,
   useLastReview,
+  usePunchAllSuggestionControls,
   usePunchSuggestionControl,
+  useStrikeAllSuggestionControls,
   useStrikeSuggestionControl,
   useUndoLastReview,
   type SuggestionControlEdit,
@@ -193,6 +195,14 @@ export function CoursePanel({ taskId, suggestion }: CoursePanelProps) {
   const editTaskField = useEditTaskField();
   const lastReview = useLastReview();
   const undoLastReview = useUndoLastReview();
+  const punchAllControls = usePunchAllSuggestionControls();
+  const strikeAllControls = useStrikeAllSuggestionControls();
+
+  // Punch all / Strike all render only while at least one control is `open`
+  // (Story 2.5) — the same condition `Record.tsx`'s own `hasOpenControl`
+  // tests, so neither button is ever offered with nothing left to act on.
+  const anyOpen = CONTROLS.some(({ key }) => suggestion[key].state === 'open');
+  const allShortcutsHintId = `${taskId}-all-shortcuts-hint`;
 
   const firstActionRef = useRef<HTMLButtonElement>(null);
   // Every control's own Punch button, by key — the mount-focus effect above
@@ -488,6 +498,35 @@ export function CoursePanel({ taskId, suggestion }: CoursePanelProps) {
           );
         })}
       </ol>
+      {anyOpen && (
+        <div className="flex flex-wrap gap-[4px]">
+          <button
+            type="button"
+            data-slot="punch-all"
+            aria-describedby={allShortcutsHintId}
+            onClick={() => {
+              punchAllControls(taskId);
+            }}
+            className={ACTION_BUTTON}
+          >
+            {labels.coursePanel.actions.punchAll}
+          </button>
+          <button
+            type="button"
+            data-slot="strike-all"
+            aria-describedby={allShortcutsHintId}
+            onClick={() => {
+              strikeAllControls(taskId);
+            }}
+            className={ACTION_BUTTON}
+          >
+            {labels.coursePanel.actions.strikeAll}
+          </button>
+          <p id={allShortcutsHintId} className="sr-only">
+            {labels.coursePanel.allShortcutsHint}
+          </p>
+        </div>
+      )}
     </div>
   );
 }

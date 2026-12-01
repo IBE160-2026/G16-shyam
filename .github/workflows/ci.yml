@@ -1,7 +1,7 @@
 # CI is the gate, and it runs with no key and no network (AD-19).
 #
 # Every other rule in the architecture is checkable, and a check nothing runs is
-# a convention rather than a rule. These five are what `main` is held to at
+# a convention rather than a rule. These six are what `main` is held to at
 # every commit, which is the mechanical proof of SM-2 rather than a claim about
 # it: a grader's clean clone runs because this workflow would have failed if it
 # could not.
@@ -30,7 +30,7 @@ concurrency:
 
 jobs:
   gate:
-    name: typecheck · lint · unit · e2e · bundle
+    name: typecheck · lint · unit · harness · e2e · bundle
     runs-on: ubuntu-latest
     # The whole gate takes about three minutes. A job that has been running for
     # twenty is hung, not slow, and should stop holding the runner.
@@ -57,12 +57,19 @@ jobs:
 
       # `eslint .` plus the raw-hex scanner, in one script. Running the scanner
       # inside lint rather than as a job of its own is what keeps these checks
-      # at five (AD-18).
+      # at six (AD-18).
       - name: Check 2 — lint
         run: npm run lint
 
       - name: Check 3 — unit tests
         run: npm test
+
+      # The FR-20 harness, re-run as a gate (SM-1, OQ-6): no secret referenced,
+      # no network beyond what `npm ci` already fetched, and a non-zero exit
+      # when any field drops below the floor committed in `harness/run.ts`
+      # fails the build here (Story 4.4).
+      - name: Check 3b — Rule Engine accuracy floor (FR-20, SM-1)
+        run: npm run harness
 
       - name: Build
         run: npm run build
@@ -91,10 +98,6 @@ jobs:
 
       # The key has two homes and neither is the bundle (AD-8). The worker
       # check is appended here rather than given a step of its own, which is
-      # what keeps the gate's five named checks at five (Story 1.8, AD-11).
+      # what keeps the gate's six named checks at six (Story 1.8, AD-11).
       - name: Check 5 — no API key in the built artifact
         run: node scripts/check-bundle-key.mjs dist && node scripts/check-sw-host.mjs dist
-
-      # Epic 4 adds the FR-20 harness step and the SM-1 accuracy floor to this
-      # same workflow, and Epic 5 verifies it runs keyless and offline (AD-19).
-      # The workflow is owned here and extended there, never replaced.

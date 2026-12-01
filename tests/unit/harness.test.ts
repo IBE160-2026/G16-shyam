@@ -2,9 +2,17 @@ import { execFileSync, execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { arraysEqual, makeReport, matchesTags, record } from '../../harness/run';
+import {
+  arraysEqual,
+  checkFloor,
+  FLOORS,
+  makeReport,
+  matchesTags,
+  meetsFloor,
+  record,
+} from '../../harness/run';
 
 /**
  * Story 4.2: standing checks for the one command that reports Rule Engine
@@ -58,6 +66,60 @@ describe('harness/run.ts, statically', () => {
   });
 });
 
+describe('Story 4.4: FLOORS, statically', () => {
+  const expectedFields = ['Tags', 'Priority', 'Due date', 'Smart List placement'];
+
+  it('carries exactly one entry per scored field, each with a numeric floor and a justification', () => {
+    expect(FLOORS.map((entry) => entry.field)).toEqual(expectedFields);
+    for (const entry of FLOORS) {
+      expect(typeof entry.floor, entry.field).toBe('number');
+      expect(typeof entry.justification, entry.field).toBe('string');
+      expect(entry.justification.length, entry.field).toBeGreaterThan(0);
+    }
+  });
+
+  it('never phrases a justification as a target drawn from research (AC 6) — the baseline is the justification', () => {
+    for (const entry of FLOORS) {
+      expect(entry.justification.toLowerCase(), entry.field).not.toContain('target');
+    }
+  });
+
+  it('never gives Summary a floor — it stays separate from the gate (AC 6)', () => {
+    expect(FLOORS.map((entry) => entry.field)).not.toContain('Summary');
+  });
+});
+
+describe('Story 4.4: meetsFloor, directly', () => {
+  it('is true when the percentage meets or exceeds the floor', () => {
+    expect(meetsFloor(100, 100)).toBe(true);
+  });
+
+  it('is false when the percentage drops below the floor (synthetic, since the real Fixture may not be forced below its floor)', () => {
+    expect(meetsFloor(92.3, 100)).toBe(false);
+  });
+});
+
+describe('Story 4.4: checkFloor, directly', () => {
+  it('throws when field matches no FLOORS entry, rather than silently no-opping', () => {
+    expect(() => checkFloor('Not A Real Field', 0)).toThrow();
+  });
+
+  it('prints a Breach: line and sets process.exitCode = 1 when a real field drops below its synthetic floor', () => {
+    const priorExitCode = process.exitCode;
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    try {
+      checkFloor('Tags', 50);
+
+      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Breach:'));
+      expect(process.exitCode).toBe(1);
+    } finally {
+      logSpy.mockRestore();
+      process.exitCode = priorExitCode;
+    }
+  });
+});
+
 describe('harness comparison logic, directly', () => {
   it('arraysEqual is order-sensitive across multiple elements', () => {
     expect(arraysEqual(['school', 'group'], ['group', 'school'])).toBe(false);
@@ -107,5 +169,9 @@ describe('npm run harness', () => {
     expect(output).toContain('Smart List placement: 13/13 (100.0%)');
     expect(output).toContain('Summary: not scored against the Fixture');
     expect(output).not.toContain('Failed:');
+    // Story 4.4: every field meets its floor today, so no breach line prints
+    // and the command still exits 0 — proven by execSync/execFileSync not
+    // throwing above, since both reject a non-zero child exit.
+    expect(output).not.toContain('Breach:');
   });
 });

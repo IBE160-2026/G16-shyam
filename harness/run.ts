@@ -17,10 +17,13 @@
  * bypasses `app/suggestion-service.ts` deliberately, reading the Rule Engine
  * directly, and never touches the Model Engine (FR-21, Epic 7).
  *
- * Always exits `0` when it runs to completion. There is no exit-code gate
- * tied to a floor here — that is Story 4.4 — so a thrown error while reading
- * the Fixture or running the engine is the only way this process exits
- * non-zero.
+ * Story 4.4: the per-field numbers Story 4.2's first run actually produced
+ * (13/13, every field) are committed below as `FLOORS` — the baseline *is*
+ * the justification, not a target drawn from research (PRD §7, OQ-6, SM-1).
+ * `meetsFloor` compares each field's percentage against its floor after
+ * printing that field's report; a breach prints an extra line and sets
+ * `process.exitCode = 1`. A thrown error while reading the Fixture or
+ * running the engine remains the other, unchanged, non-zero path.
  */
 
 import { readFileSync } from 'node:fs';
@@ -111,7 +114,7 @@ export function matchesPlacement(actual: readonly string[], expected: readonly s
   return arraysEqual(actual, expected);
 }
 
-function printReport(report: FieldReport, total: number): void {
+function printReport(report: FieldReport, total: number): number {
   const percent = total === 0 ? 0 : (report.correct / total) * 100;
   console.log(`${report.label}: ${report.correct}/${total} (${percent.toFixed(1)}%)`);
   if (report.failed.length > 0) {
@@ -119,6 +122,75 @@ function printReport(report: FieldReport, total: number): void {
     for (const text of report.failed) {
       console.log(`  - ${text}`);
     }
+  }
+  return percent;
+}
+
+/**
+ * Story 4.4: one scored field's committed baseline-as-floor, with a
+ * justification tied to the first run's actual result and to the field's
+ * deterministic nature — never phrased as a target drawn from research
+ * (AC 1, AC 6).
+ */
+interface FieldFloor {
+  readonly field: string;
+  readonly floor: number;
+  readonly justification: string;
+}
+
+export const FLOORS: readonly FieldFloor[] = [
+  {
+    field: 'Tags',
+    floor: 100,
+    justification:
+      "Story 4.2's first run scored 13/13 on Tags, and tag assignment is a deterministic keyword match with no judgment call that could fall short of it.",
+  },
+  {
+    field: 'Priority',
+    floor: 100,
+    justification:
+      "Story 4.2's first run scored 13/13 on Priority, and priority assignment is a deterministic keyword match with no judgment call that could fall short of it.",
+  },
+  {
+    field: 'Due date',
+    floor: 100,
+    justification:
+      "Story 4.2's first run scored 13/13 on Due date, and date-word parsing is a deterministic lookup against a closed vocabulary with no judgment call that could fall short of it.",
+  },
+  {
+    field: 'Smart List placement',
+    floor: 100,
+    justification:
+      "Story 4.2's first run scored 13/13 on Smart List placement, and both selectors are deterministic comparisons with no judgment call that could fall short of it.",
+  },
+];
+
+/**
+ * Pure floor comparison, directly unit tested with synthetic inputs
+ * (Boundaries) — forcing the real Fixture below its floor would mean
+ * touching `fixture/tasks.json` or `src/core/`, which this story may not do.
+ */
+export function meetsFloor(percent: number, floor: number): boolean {
+  return percent >= floor;
+}
+
+/**
+ * Prints a breach line and marks the process failed when `percent` is below
+ * the named field's committed floor (AC 2). Leaving `process.exitCode`
+ * untouched when the field is at or above its floor is what keeps today's
+ * all-`100%` output byte-for-byte unchanged (Boundaries). A `field` that
+ * matches no `FLOORS` entry throws rather than silently no-opping, so a
+ * future typo or rename cannot disable the floor gate for that field without
+ * the test suite catching it.
+ */
+export function checkFloor(field: string, percent: number): void {
+  const entry = FLOORS.find((candidate) => candidate.field === field);
+  if (!entry) {
+    throw new Error(`checkFloor: no FLOORS entry for field "${field}"`);
+  }
+  if (!meetsFloor(percent, entry.floor)) {
+    console.log(`Breach: ${field} ${percent.toFixed(1)}% is below its floor of ${entry.floor}%`);
+    process.exitCode = 1;
   }
 }
 
@@ -164,10 +236,10 @@ for (const entry of fixture.entries) {
 }
 
 const total = fixture.entries.length;
-printReport(tagsReport, total);
-printReport(priorityReport, total);
-printReport(dueDateReport, total);
-printReport(placementReport, total);
+checkFloor('Tags', printReport(tagsReport, total));
+checkFloor('Priority', printReport(priorityReport, total));
+checkFloor('Due date', printReport(dueDateReport, total));
+checkFloor('Smart List placement', printReport(placementReport, total));
 // No hand-written expected Summary exists in the Fixture (FR-7's Summary is a
 // deterministic truncation, not a judgment call to grade) — reported apart,
 // folded into none of the four accuracy lines above (FR-20, SM-1).

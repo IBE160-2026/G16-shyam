@@ -54,3 +54,20 @@ export const DEFAULT_RETENTION_DAYS = 30;
  * restatement on the few that run on.
  */
 export const SUMMARY_MAX_LENGTH = 80;
+
+/**
+ * The Model Engine's one request shape (Story 6.3, AD-14) — model id and
+ * `max_tokens`, and nothing else. `src/adapters/anthropic-engine.ts` is the
+ * only production reader (AD-11): every call it makes spreads this constant
+ * rather than spelling the model id or the token budget a second time.
+ *
+ * **The AD-14 substitution.** The architecture spine names "Claude Haiku 5.5"
+ * as OQ-1, an explicitly unconfirmed placeholder (PRD, "Decisions Deferred to
+ * Code") — it does not exist. The real, available Haiku-tier model is
+ * `claude-haiku-4-5`, and it has no `effort`/`thinking` request parameters at
+ * all; sending either is a 400. AD-14's "lowest effort, thinking disabled" is
+ * therefore satisfied structurally, by the model-tier choice itself, rather
+ * than by a request field — so no `effort`/`thinking` key appears here or in
+ * the adapter's call.
+ */
+export const MODEL_ENGINE_CALL_SHAPE = { model: 'claude-haiku-4-5', max_tokens: 256 } as const;

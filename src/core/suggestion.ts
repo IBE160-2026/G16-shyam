@@ -12,7 +12,10 @@
  * I/O.
  */
 
+import { z } from 'zod';
 import type { Priority } from './task';
+import { capAtWordBoundary } from './rule-engine';
+import { SUMMARY_MAX_LENGTH } from './constants';
 
 /** The four and only four Tags the Rule Engine may propose (FR-7). */
 export type Tag = 'school' | 'group' | 'work' | 'personal';
@@ -82,4 +85,73 @@ export interface TaskSuggestion {
   readonly tags: Control<readonly Tag[]>;
   readonly priority: Control<Priority>;
   readonly summary: Control<string>;
+}
+
+/**
+ * What `SuggestionEngine.propose` resolves to, always (Story 6.3, AD-4).
+ *
+ * The port's contract is that `propose` never rejects or throws — every
+ * failure, including a thrown error inside an adapter, becomes one of these
+ * two failure members instead. `kind: 'persistent'` and its `reason` union
+ * are unused by any caller until Story 6.4 adds the three named reasons and
+ * the hard timeout; they are declared now so the type is the whole AD-4
+ * union from the start, the same precedent `suggestion/requested` already
+ * set by sitting unused since Epic 2.
+ */
+export type EngineResult =
+  | { readonly ok: true; readonly suggestion: Suggestion; readonly engine: Engine }
+  | { readonly ok: false; readonly kind: 'transient' }
+  | {
+      readonly ok: false;
+      readonly kind: 'persistent';
+      readonly reason: 'unauthorized' | 'rate-limited' | 'invalid-request';
+    };
+
+/**
+ * The raw shape the Model Engine's structured output must match (Story 6.3,
+ * AD-4) — three fields, loosely typed on purpose: `tags` is any array of
+ * strings and `priority` is any string, because the Model Engine's own
+ * vocabulary is not trusted until `boundModelSuggestion` bounds it below. A
+ * shape that failed this schema (missing a field, wrong type) is treated
+ * exactly like a thrown error by `src/adapters/anthropic-engine.ts` — both
+ * become `{ ok: false, kind: 'transient' }`.
+ */
+export const ModelSuggestionSchema = z.object({
+  tags: z.array(z.string()),
+  priority: z.string(),
+  summary: z.string(),
+});
+
+/**
+ * `ModelSuggestionSchema`'s raw shape, already schema-valid, bounded into a
+ * `Suggestion` the rest of the app can trust (Story 6.3, AD-4, §13 item 18).
+ *
+ * Every bounding rule lives here and only here:
+ * - **Tags**: lowercased, and limited to `TAGS` — an out-of-vocabulary Tag
+ *   (`"urgent"`) is dropped rather than kept or substituted.
+ * - **Priority**: matched case-insensitively against the three Priorities;
+ *   anything else (an unrecognised word, a different casing that still does
+ *   not match, an empty string) defaults to `medium` — the same safe default
+ *   `core/rule-engine.ts` falls back to on no keyword match.
+ * - **Summary**: capped at `SUMMARY_MAX_LENGTH` on a word boundary, reusing
+ *   `core/rule-engine.ts`'s own `capAtWordBoundary` rather than a second
+ *   truncation implementation that could drift from it.
+ *
+ * Pure (AD-1): no I/O, no engine addressed by name here — this function does
+ * not know it is bounding a Model Engine response, only that it is bounding
+ * three raw values. `engine: 'model'` is always on the result, because this
+ * function has exactly one caller and that caller is the Model Engine's own
+ * adapter.
+ */
+export function boundModelSuggestion(raw: {
+  readonly tags: readonly string[];
+  readonly priority: string;
+  readonly summary: string;
+}): Suggestion {
+  const tags = TAGS.filter((tag) => raw.tags.some((candidate) => candidate.toLowerCase() === tag));
+  const lowerPriority = raw.priority.toLowerCase();
+  const priority: Priority =
+    lowerPriority === 'high' || lowerPriority === 'medium' || lowerPriority === 'low' ? lowerPriority : 'medium';
+  const summary = capAtWordBoundary(raw.summary.trim(), SUMMARY_MAX_LENGTH);
+  return { tags, priority, summary, engine: 'model' };
 }

@@ -56,8 +56,15 @@ function stripSpan(text: string, span: Span | null): string {
   return text.slice(0, span.start) + text.slice(span.end);
 }
 
-/** `text`, cut back to the last word boundary at or before `max` characters. */
-function capAtWordBoundary(text: string, max: number): string {
+/**
+ * `text`, cut back to the last word boundary at or before `max` characters.
+ *
+ * Exported (Story 6.3, Code Map) so `core/suggestion.ts`'s
+ * `boundModelSuggestion` can reuse this exact truncation rather than a second
+ * implementation that could drift from it — no behavior change from Story
+ * 2.1, only its visibility.
+ */
+export function capAtWordBoundary(text: string, max: number): string {
   if (text.length <= max) return text;
   let cut = max;
   for (const span of words(text)) {

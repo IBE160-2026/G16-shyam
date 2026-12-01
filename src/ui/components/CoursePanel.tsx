@@ -133,7 +133,7 @@ const PIN_PRICK_CLASSES = [
  * the corners; *struck* is outlined and ruled through corner to corner in the
  * secondary-ink stroke, same as its word.
  */
-function Numeral({ number, struck }: { number: 1 | 2 | 3; struck: boolean }) {
+export function Numeral({ number, struck }: { number: 1 | 2 | 3; struck: boolean }) {
   return (
     <span
       aria-hidden="true"

@@ -12,6 +12,7 @@ import {
 } from '../../core/selectors';
 import type { Task } from '../../core/task';
 import { Band, type BandProps } from '../components/Band';
+import { Legend } from '../components/Legend';
 import { Record } from '../components/Record';
 import { labels } from '../labels';
 
@@ -124,11 +125,16 @@ export function Lists({ today, tasks, listId }: ListsProps) {
   // longer in use — renders the index rather than Today or a rewritten
   // address (Boundaries): the same "fall back to the nearest sensible
   // default" rule `router.ts` already states, scoped to this destination.
-  if (resolved === null) {
-    return <ListsIndex descriptors={descriptors} />;
-  }
-
-  return <ListDetail today={today} descriptor={resolved} />;
+  return (
+    <>
+      {resolved === null ? (
+        <ListsIndex descriptors={descriptors} />
+      ) : (
+        <ListDetail today={today} descriptor={resolved} />
+      )}
+      <Legend />
+    </>
+  );
 }
 
 /**

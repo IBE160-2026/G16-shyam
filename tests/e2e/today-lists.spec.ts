@@ -413,3 +413,25 @@ test.describe('offline cold open (AC 10)', () => {
     expect(noise).toEqual([]);
   });
 });
+
+test.describe('the published legend closes Today (Story 3.3, AC 1, AC 2)', () => {
+  test('the legend renders once on the populated surface, naming every entry, and never on first run', async ({
+    page,
+  }) => {
+    await seed(page, taskDocument([fixtureTask(0, { id: 'bare', text: 'Bare task' })]));
+    await page.goto('/');
+
+    await expect(page.locator('[data-record]')).toHaveCount(1);
+    await expect(page.locator('[data-slot="legend"]')).toHaveCount(1);
+    for (const name of Object.values(labels.legend.entries)) {
+      await expect(page.locator('[data-slot="legend"]')).toContainText(name);
+    }
+  });
+
+  test('first run shows no legend', async ({ page }) => {
+    await page.goto('/');
+
+    await expect(page.getByText(labels.firstRun.state)).toBeVisible();
+    await expect(page.locator('[data-slot="legend"]')).toHaveCount(0);
+  });
+});

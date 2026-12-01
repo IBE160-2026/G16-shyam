@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { TODAY_ROUTE, formatRoute, parseRoute, type Route } from '../../src/app/router';
+import {
+  SETTINGS_ROUTE,
+  TODAY_ROUTE,
+  formatRoute,
+  parseRoute,
+  type Route,
+} from '../../src/app/router';
 
 /**
  * The hash router's pure half (AC 4, AD-16).
@@ -21,16 +27,17 @@ import { TODAY_ROUTE, formatRoute, parseRoute, type Route } from '../../src/app/
 const TASK_ID = '0b9c1d2e-3f40-4a51-8b62-7c83d94e05f6';
 
 describe('formatRoute', () => {
-  it('writes the two route literals the product uses', () => {
+  it('writes the route literals the product uses', () => {
     expect(formatRoute(TODAY_ROUTE)).toBe('#/today');
+    expect(formatRoute(SETTINGS_ROUTE)).toBe('#/settings');
     expect(formatRoute({ kind: 'task', id: TASK_ID })).toBe(`#/task/${TASK_ID}`);
   });
 
   it('writes a hash no hex scanner can mistake for a colour', () => {
     // `scripts/check-hex.mjs` fails a bare `#` followed by 3, 4, 6 or 8 hex
-    // digits anywhere outside theme.css. Both literals start `#/`, so the
+    // digits anywhere outside theme.css. Every literal starts `#/`, so the
     // product's own route spelling can never trip its own lint gate.
-    for (const route of [TODAY_ROUTE, { kind: 'task', id: 'abc123' } as const]) {
+    for (const route of [TODAY_ROUTE, SETTINGS_ROUTE, { kind: 'task', id: 'abc123' } as const]) {
       expect(formatRoute(route)).toMatch(/^#\//);
     }
   });
@@ -48,6 +55,10 @@ describe('formatRoute', () => {
 describe('parseRoute', () => {
   it('reads the canonical Today hash', () => {
     expect(parseRoute('#/today')).toEqual(TODAY_ROUTE);
+  });
+
+  it('reads the canonical Settings hash', () => {
+    expect(parseRoute('#/settings')).toEqual(SETTINGS_ROUTE);
   });
 
   it('reads a task hash and its id', () => {
@@ -128,6 +139,7 @@ describe('parse and format', () => {
   it('round-trip every route the product can be in', () => {
     const routes: readonly Route[] = [
       TODAY_ROUTE,
+      SETTINGS_ROUTE,
       { kind: 'task', id: TASK_ID },
       { kind: 'task', id: 'a/b' },
       { kind: 'task', id: 'a b' },

@@ -27,6 +27,9 @@ import { useEffect, useState } from 'react';
 /** Today — the default destination, and where every unreadable hash lands. */
 export const TODAY_ROUTE = { kind: 'today' } as const;
 
+/** Settings — the read-only status surface this story adds (Story 2.6, AC 5). */
+export const SETTINGS_ROUTE = { kind: 'settings' } as const;
+
 /**
  * Where the user is. A closed union, so a surface added later cannot be
  * rendered without this file naming it first.
@@ -36,18 +39,22 @@ export const TODAY_ROUTE = { kind: 'today' } as const;
  * gesture, and it can only leave a surface the browser knows the user arrived
  * at (AD-16).
  */
-export type Route = typeof TODAY_ROUTE | { readonly kind: 'task'; readonly id: string };
+export type Route =
+  | typeof TODAY_ROUTE
+  | typeof SETTINGS_ROUTE
+  | { readonly kind: 'task'; readonly id: string };
 
 /**
  * The route prefixes, spelled once.
  *
- * `#/today` and `#/task/<id>` are the only two literals in the product, and
- * they are here rather than at each call site so the record's link and the
- * shell's destination cannot disagree about the spelling. Neither is a bare
- * `#` followed by hex digits, so `scripts/check-hex.mjs` has nothing to say
- * about them.
+ * `#/today`, `#/settings` and `#/task/<id>` are the only literals in the
+ * product, and they are here rather than at each call site so the record's
+ * link and the shell's destination cannot disagree about the spelling.
+ * Neither is a bare `#` followed by hex digits, so `scripts/check-hex.mjs` has
+ * nothing to say about them.
  */
 const TODAY_HASH = '#/today';
+const SETTINGS_HASH = '#/settings';
 const TASK_PREFIX = '#/task/';
 
 /**
@@ -61,6 +68,8 @@ export function formatRoute(route: Route): string {
   switch (route.kind) {
     case 'today':
       return TODAY_HASH;
+    case 'settings':
+      return SETTINGS_HASH;
     case 'task':
       return `${TASK_PREFIX}${encodeURIComponent(route.id)}`;
   }
@@ -79,6 +88,7 @@ export function formatRoute(route: Route): string {
  * definition, so an empty one is not a task route with a missing part.
  */
 export function parseRoute(hash: string): Route {
+  if (hash === SETTINGS_HASH) return SETTINGS_ROUTE;
   if (hash.startsWith(TASK_PREFIX)) {
     const raw = hash.slice(TASK_PREFIX.length);
     if (raw === '') return TODAY_ROUTE;

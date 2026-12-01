@@ -459,10 +459,10 @@ test.describe('a Task by its address', () => {
 });
 
 test.describe('the shell across routes', () => {
-  test('offers only the destination that exists, and titles each surface', async ({ page }) => {
-    // AC 5: Today and nothing else. Lists, Archive and Settings arrive in later
-    // epics as entries in the same component — a tab for a surface that does
-    // not exist is the control-that-does-nothing AD-17 rules out.
+  test('offers only the destinations that exist, and titles each surface', async ({ page }) => {
+    // AC 5: Today and Settings, and nothing else. Lists and Archive arrive in
+    // Epic 3 as further entries in the same component — a tab for a surface
+    // that does not exist is the control-that-does-nothing AD-17 rules out.
     await seed(page, taskDocument([FULL_TASK]));
     await page.goto('/');
 
@@ -470,12 +470,16 @@ test.describe('the shell across routes', () => {
     const destinations = page.locator(
       desktop ? '[data-shell="rail"] li' : '[data-shell="tabbar"] li',
     );
-    await expect(destinations).toHaveCount(1);
+    await expect(destinations).toHaveCount(2);
 
-    // The destination is a native link to its own route, marked as current.
-    const todayLink = destinations.locator('a');
-    await expect(todayLink).toHaveAttribute('href', '#/today');
+    // Today's own link, marked as current — Task detail and Settings are
+    // reached by other means, so only Today carries `aria-current` here.
+    // `:visible` picks the one composition for this width: both the rail and
+    // the tab bar render the same href, with the other width's hidden by CSS.
+    const todayLink = page.locator('a[href="#/today"]:visible');
     await expect(todayLink).toHaveAttribute('aria-current', 'page');
+    const settingsLink = page.locator('a[href="#/settings"]:visible');
+    await expect(settingsLink).not.toHaveAttribute('aria-current', 'page');
 
     // The tab bar at 360 px and the nav rail at 1280 px (AC 4, UX-DR15).
     if (desktop) {
@@ -490,10 +494,9 @@ test.describe('the shell across routes', () => {
     await openFirstRecord(page);
     await expect(page.locator('[data-surface="task-detail"]')).toBeVisible();
 
-    // Still one destination, and no longer the current one: Task detail is
+    // Still the same two destinations, and neither is current: Task detail is
     // entered from a record, so the chrome offers it nowhere (UX-DR16).
-    await expect(destinations).toHaveCount(1);
-    await expect(todayLink).toHaveAttribute('href', '#/today');
+    await expect(destinations).toHaveCount(2);
     await expect(todayLink).not.toHaveAttribute('aria-current', 'page');
 
     // The title follows the route at both widths, in the slot each frame draws
@@ -551,10 +554,9 @@ test.describe('the shell across routes', () => {
     await page.goto(`/#/task/${String(FULL_TASK.id)}`);
     await expect(page.locator('[data-surface="task-detail"]')).toBeVisible();
 
-    const desktop = await isDesktop(page);
-    await page
-      .locator(desktop ? '[data-shell="rail"] li a' : '[data-shell="tabbar"] li a')
-      .click();
+    // Today's own link, by its href — the chrome now offers Settings too
+    // (Story 2.6), so the destination list is no longer exactly one link.
+    await page.locator('a[href="#/today"]:visible').click();
 
     await expect(page.locator('[data-record]')).toHaveCount(1);
     expect(new URL(page.url()).hash).toBe('#/today');
@@ -704,10 +706,9 @@ test.describe('a surface that throws', () => {
     await expect(page.getByText(labels.recovery.heading)).toBeVisible();
 
     // The chrome is outside the per-surface boundary, so it is still there.
-    const desktop = await isDesktop(page);
-    await page
-      .locator(desktop ? '[data-shell="rail"] li a' : '[data-shell="tabbar"] li a')
-      .click();
+    // Today's own link, by its href — the chrome now offers Settings too
+    // (Story 2.6), so the destination list is no longer exactly one link.
+    await page.locator('a[href="#/today"]:visible').click();
 
     await expect(page.locator('[data-record]')).toHaveCount(2);
     await expect(page.getByText(labels.recovery.heading)).toHaveCount(0);

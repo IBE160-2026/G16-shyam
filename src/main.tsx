@@ -7,11 +7,13 @@ import { browserStorage, createTaskStorage } from './adapters/local-storage';
 import { StoreProvider, useTasks } from './app/store';
 import { TODAY_ROUTE, useRoute, type Route } from './app/router';
 import { useToday } from './app/use-today';
+import { useInstallPrompt, type InstallPrompt } from './app/use-install-prompt';
 import type { LocalDate } from './core/localdate';
 import type { Task } from './core/task';
 import { Shell } from './ui/shell/Shell';
 import { Today } from './ui/today/Today';
 import { TaskDetail } from './ui/task-detail/TaskDetail';
+import { Settings } from './ui/settings/Settings';
 import { ErrorBoundary } from './ui/components/ErrorBoundary';
 import './ui/theme.css';
 
@@ -79,10 +81,13 @@ const taskStorage = createTaskStorage(browserStorage());
 function App() {
   const today = useToday(systemClock);
   const route = useRoute();
+  // Mounted exactly once, here, so `beforeinstallprompt` is never missed
+  // while the user is on a different route (src/app/use-install-prompt.ts).
+  const install = useInstallPrompt();
 
   return (
     <StoreProvider storage={taskStorage} ids={webIds} today={today}>
-      <RoutedSurface route={route} today={today} />
+      <RoutedSurface route={route} today={today} install={install} />
     </StoreProvider>
   );
 }
@@ -112,17 +117,37 @@ function App() {
  * done nothing wrong. With it, arriving somewhere new mounts a boundary that
  * has not failed.
  */
-function RoutedSurface({ route, today }: { route: Route; today: LocalDate }) {
+function RoutedSurface({
+  route,
+  today,
+  install,
+}: {
+  route: Route;
+  today: LocalDate;
+  install: InstallPrompt;
+}) {
   const tasks = useTasks();
-  const task = findRoutedTask(route, tasks);
+  const task = route.kind === 'task' ? findRoutedTask(route, tasks) : null;
+  // Before Settings existed, "task is null" and "route.kind !== 'task'" were
+  // the same condition — every non-task route was Today. Settings breaks that
+  // equivalence: falling back to Today has to be the one genuinely ambiguous
+  // case (a task route naming an id nothing resolves), not every route that
+  // happens not to carry a task.
+  const effectiveRoute: Route = route.kind === 'task' && task === null ? TODAY_ROUTE : route;
 
   return (
-    <Shell today={today} route={task === null ? TODAY_ROUTE : route}>
-      {task === null ? (
+    <Shell today={today} route={effectiveRoute}>
+      {effectiveRoute.kind === 'today' && (
         <ErrorBoundary key="today">
           <Today today={today} />
         </ErrorBoundary>
-      ) : (
+      )}
+      {effectiveRoute.kind === 'settings' && (
+        <ErrorBoundary key="settings">
+          <Settings available={install.available} promptInstall={install.promptInstall} />
+        </ErrorBoundary>
+      )}
+      {effectiveRoute.kind === 'task' && task !== null && (
         <ErrorBoundary key={`task/${task.id}`}>
           <TaskDetail task={task} />
         </ErrorBoundary>

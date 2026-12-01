@@ -12,6 +12,7 @@ import {
 } from '../../src/app/store';
 import { STORAGE_KEYS } from '../../src/adapters/local-storage';
 import { createTask, type Task } from '../../src/core/task';
+import type { TaskSuggestion } from '../../src/core/suggestion';
 import type { Ids } from '../../src/ports/id';
 import type { StorageFailure, StorageRead, StorageWrite, TaskStorage } from '../../src/ports/storage';
 
@@ -765,6 +766,160 @@ describe('suggestion/requested and suggestion/arrived (Story 2.2)', () => {
     // `createPersistingReducer` writes only when `tasks` moves by reference
     // (AD-6); neither action touches it, so storage is never asked to write.
     expect(storage.writes).toEqual([]);
+  });
+});
+
+describe('punch, edit-and-apply and strike one control (Story 2.3)', () => {
+  /**
+   * The I/O matrix: punch writes the proposed value, edit writes the user's
+   * own, strike writes neither — and all three move only the control they
+   * name, never the other two, and never a control that is not `open` (AC 1,
+   * AC 2, AC 3, AC 9).
+   */
+  const suggestion: TaskSuggestion = {
+    engine: 'rule',
+    tags: { value: ['school'], state: 'open' },
+    priority: { value: 'high', state: 'open' },
+    summary: { value: 'Submit assignment', state: 'open' },
+  };
+  const withSuggestion: Task = { ...createTask('id-1', 'Submit assignment in IBE160'), suggestion };
+  const second = createTask('id-2', 'Pay rent');
+  const both: StoreState = {
+    tasks: [withSuggestion, second],
+    readFailure: null,
+    writeFailure: null,
+    pendingSuggestionTaskIds: new Set(),
+  };
+
+  it('punch writes the proposed value and punches that control alone (AC 1)', () => {
+    const next = reduce(both, { type: 'suggestion/control-punched', id: 'id-1', control: 'tags' });
+    const task = next.tasks[0];
+    expect(task?.tags).toEqual(['school']);
+    expect(task?.suggestion?.tags).toEqual({ value: ['school'], state: 'punched' });
+    // The other two fields and controls, untouched.
+    expect(task?.priority).toBe('medium');
+    expect(task?.summary).toBeNull();
+    expect(task?.suggestion?.priority).toEqual({ value: 'high', state: 'open' });
+    expect(task?.suggestion?.summary).toEqual({ value: 'Submit assignment', state: 'open' });
+  });
+
+  it('edit and apply writes the given value, not the proposed one (AC 2)', () => {
+    const next = reduce(both, {
+      type: 'suggestion/control-edited',
+      id: 'id-1',
+      control: 'priority',
+      value: 'low',
+    });
+    const task = next.tasks[0];
+    // The Task field carries the user's own value.
+    expect(task?.priority).toBe('low');
+    // And the control's stored value moves to match, so the panel never
+    // shows a value the Task does not carry.
+    expect(task?.suggestion?.priority).toEqual({ value: 'low', state: 'punched' });
+    // Tags and Summary, untouched.
+    expect(task?.tags).toEqual([]);
+    expect(task?.suggestion?.tags).toEqual({ value: ['school'], state: 'open' });
+  });
+
+  it('strike leaves the field exactly as it was (AC 3)', () => {
+    const next = reduce(both, { type: 'suggestion/control-struck', id: 'id-1', control: 'summary' });
+    const task = next.tasks[0];
+    // No field written: `summary` is still `null`, as `createTask` left it.
+    expect(task?.summary).toBeNull();
+    expect(task?.suggestion?.summary).toEqual({ value: 'Submit assignment', state: 'struck' });
+    // The other two controls and fields, untouched.
+    expect(task?.tags).toEqual([]);
+    expect(task?.priority).toBe('medium');
+  });
+
+  it('is a no-op, down to the state object, for a control that already resolved', () => {
+    const punched = reduce(both, { type: 'suggestion/control-punched', id: 'id-1', control: 'tags' });
+    const onPunchedTags: Action[] = [
+      { type: 'suggestion/control-punched', id: 'id-1', control: 'tags' },
+      { type: 'suggestion/control-edited', id: 'id-1', control: 'tags', value: ['work'] },
+      { type: 'suggestion/control-struck', id: 'id-1', control: 'tags' },
+    ];
+    for (const action of onPunchedTags) {
+      expect(reduce(punched, action)).toBe(punched);
+    }
+
+    const struck = reduce(both, { type: 'suggestion/control-struck', id: 'id-1', control: 'summary' });
+    const onStruckSummary: Action[] = [
+      { type: 'suggestion/control-punched', id: 'id-1', control: 'summary' },
+      { type: 'suggestion/control-edited', id: 'id-1', control: 'summary', value: 'Something else' },
+      { type: 'suggestion/control-struck', id: 'id-1', control: 'summary' },
+    ];
+    for (const action of onStruckSummary) {
+      expect(reduce(struck, action)).toBe(struck);
+    }
+  });
+
+  it('is a no-op, down to the state object, for an id no Task carries', () => {
+    const actions: Action[] = [
+      { type: 'suggestion/control-punched', id: 'missing', control: 'tags' },
+      { type: 'suggestion/control-edited', id: 'missing', control: 'tags', value: ['work'] },
+      { type: 'suggestion/control-struck', id: 'missing', control: 'tags' },
+    ];
+    for (const action of actions) {
+      expect(reduce(both, action)).toBe(both);
+    }
+  });
+
+  it('is a no-op, down to the state object, for a Task with no Suggestion', () => {
+    const state: StoreState = {
+      tasks: [second],
+      readFailure: null,
+      writeFailure: null,
+      pendingSuggestionTaskIds: new Set(),
+    };
+    const actions: Action[] = [
+      { type: 'suggestion/control-punched', id: 'id-2', control: 'tags' },
+      { type: 'suggestion/control-edited', id: 'id-2', control: 'tags', value: ['work'] },
+      { type: 'suggestion/control-struck', id: 'id-2', control: 'tags' },
+    ];
+    for (const action of actions) {
+      expect(reduce(state, action)).toBe(state);
+    }
+  });
+
+  it('leaves every other Task identical, by reference', () => {
+    const next = reduce(both, { type: 'suggestion/control-punched', id: 'id-1', control: 'tags' });
+    expect(next.tasks[1]).toBe(second);
+  });
+
+  it('resolves every control once each has been acted on, none left open', () => {
+    const punchedTags = reduce(both, { type: 'suggestion/control-punched', id: 'id-1', control: 'tags' });
+    const editedPriority = reduce(punchedTags, {
+      type: 'suggestion/control-edited',
+      id: 'id-1',
+      control: 'priority',
+      value: 'low',
+    });
+    const struckSummary = reduce(editedPriority, {
+      type: 'suggestion/control-struck',
+      id: 'id-1',
+      control: 'summary',
+    });
+
+    const resolved = struckSummary.tasks[0]?.suggestion;
+    if (resolved === undefined || resolved === null) throw new Error('expected a Suggestion');
+    expect(resolved.tags.state).toBe('punched');
+    expect(resolved.priority.state).toBe('punched');
+    expect(resolved.summary.state).toBe('struck');
+    // No control is `open` any longer, which is the last row of the matrix —
+    // the condition `hasOpenControl` in `Record.tsx` checks to unmount the
+    // panel (AC 6).
+    expect([resolved.tags.state, resolved.priority.state, resolved.summary.state]).not.toContain('open');
+  });
+
+  it('persists through the reducer, like every other mutation', () => {
+    const storage = recordingStorage([withSuggestion, second]);
+    const reducer = createPersistingReducer(storage);
+    const next = reducer(both, { type: 'suggestion/control-punched', id: 'id-1', control: 'tags' });
+
+    expect(storage.writes).toHaveLength(1);
+    expect(storage.writes[0]?.[0]?.suggestion?.tags.state).toBe('punched');
+    expect(next.writeFailure).toBeNull();
   });
 });
 

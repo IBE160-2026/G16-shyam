@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useMemo, useReducer, type ReactNode } from 'react';
 import { parseDateWord } from '../core/date-words';
 import type { LocalDate } from '../core/localdate';
-import { createTask, type Task } from '../core/task';
+import { createTask, type Priority, type Task } from '../core/task';
+import type { Control, ControlState, Tag, TaskSuggestion } from '../core/suggestion';
 import type { Ids } from '../ports/id';
 import type { StorageFailure, TaskStorage } from '../ports/storage';
 import { proposeForTask } from './suggestion-service';
@@ -87,6 +88,36 @@ export type EditableField = Exclude<keyof Task, 'id' | 'completedAt'>;
 export type FieldEdit = { [K in EditableField]: Pick<Task, K> }[EditableField];
 
 /**
+ * The three parts of a Suggestion a user can act on independently (FR-10,
+ * Story 2.3) — `TaskSuggestion`'s own three control keys, named rather than
+ * re-derived with `keyof`, because `engine` is a fourth key of that interface
+ * and is not a control.
+ */
+export type SuggestionControlKey = 'tags' | 'priority' | 'summary';
+
+/**
+ * The value one control carries, by its key — `readonly Tag[]` for Tags, the
+ * Priority for Priority, a plain string for Summary. Distributing over
+ * `SuggestionControlKey` is what lets `applySuggestionControl` and the action
+ * below stay one generic shape rather than three copies that could drift.
+ */
+type SuggestionControlValue<K extends SuggestionControlKey> = K extends 'tags'
+  ? readonly Tag[]
+  : K extends 'priority'
+    ? Priority
+    : string;
+
+/**
+ * "Edit and apply", as the one-key patch `FieldEdit` already models for
+ * `task/field-edited`: the control named, and a value typed for exactly that
+ * control — `{ control: 'priority', value: 'low' }` compiles and
+ * `{ control: 'priority', value: ['school'] }` does not.
+ */
+export type SuggestionControlEdit = {
+  [K in SuggestionControlKey]: { readonly control: K; readonly value: SuggestionControlValue<K> };
+}[SuggestionControlKey];
+
+/**
  * Every mutation, named.
  *
  * Five actions now. Completion is **two** of them rather than one carrying a
@@ -128,7 +159,31 @@ export type Action =
    * reducer-tested, for Epic 6's Model Engine to dispatch around its own call.
    */
   | { readonly type: 'suggestion/requested'; readonly id: string }
-  | { readonly type: 'suggestion/arrived'; readonly id: string };
+  | { readonly type: 'suggestion/arrived'; readonly id: string }
+  /**
+   * Punch: the proposed value of one control, written to its Task field, the
+   * control marked `punched` (Story 2.3, AC 1).
+   *
+   * Carries no value of its own — the proposal is already sitting in
+   * `TaskSuggestion`, so the reducer reads it from there rather than trusting a
+   * caller to echo it back, which is also what makes a stale dispatch (a
+   * second click queued behind the first) land on the value that is actually
+   * still proposed rather than one captured before either click.
+   */
+  | { readonly type: 'suggestion/control-punched'; readonly id: string; readonly control: SuggestionControlKey }
+  /**
+   * Edit and apply: the user's own value, in place of the proposed one, for
+   * exactly one control (Story 2.3, AC 2). The control's stored `value` moves
+   * to match what was applied, so the panel never shows a value the Task does
+   * not carry.
+   */
+  | ({ readonly type: 'suggestion/control-edited'; readonly id: string } & SuggestionControlEdit)
+  /**
+   * Strike: the control alone moves to `struck` (Story 2.3, AC 3). No Task
+   * field is touched — the one action in this story that writes nothing but
+   * the review state itself.
+   */
+  | { readonly type: 'suggestion/control-struck'; readonly id: string; readonly control: SuggestionControlKey };
 
 /**
  * One patch merged into one Task, by id — what every mutation but creation is.
@@ -210,6 +265,68 @@ function setPendingSuggestion(state: StoreState, id: string, pending: boolean): 
 }
 
 /**
+ * Punch, edit-and-apply or strike, applied to one control of one Task's
+ * `TaskSuggestion` — the one place all three of Story 2.3's actions write
+ * (FR-10, AD-15).
+ *
+ * Mirrors `mergeOneTask`'s no-op contract rather than restating it: an id no
+ * Task carries, a Task whose `suggestion` is `null`, and a control that is
+ * not currently `open` all return the **identical** state object — "a control
+ * only moves from `open`" is enforced here, once, rather than trusted to every
+ * caller (Boundaries, "defensive — no caller can currently reach this, but the
+ * reducer never assumes a caller checked").
+ *
+ * `fieldValue` is the Task field to write and is **optional**: punch and edit
+ * pass it (the proposed value, or the user's own), strike does not, because
+ * strike changes no Task field at all (AC 3) — only the control's own
+ * `value`/`state` move, and `controlValue` is what moves there. Punch and
+ * edit pass the same value as both `fieldValue` and `controlValue`, which is
+ * exactly AD-7's point: `TaskSuggestion` is the review record, and a value
+ * applied to the Task is also the value the panel keeps showing for it.
+ */
+function applySuggestionControl<K extends SuggestionControlKey>(
+  state: StoreState,
+  id: string,
+  control: K,
+  patch: {
+    readonly fieldValue?: SuggestionControlValue<K>;
+    readonly controlValue: SuggestionControlValue<K>;
+    readonly controlState: ControlState;
+  },
+): StoreState {
+  let changed = false;
+  const tasks = state.tasks.map((task) => {
+    if (task.id !== id || task.suggestion === null) return task;
+    const existing = task.suggestion[control];
+    // "A control only moves from `open`" — punching, editing or striking an
+    // already-resolved control is a no-op, and a struck control is never
+    // re-proposed because nothing here ever writes a `struck` control again.
+    if (existing.state !== 'open') return task;
+    changed = true;
+
+    const nextControl: Control<SuggestionControlValue<K>> = {
+      value: patch.controlValue,
+      state: patch.controlState,
+    };
+    // The computed key is one of `TaskSuggestion`'s three control fields by
+    // construction (`SuggestionControlKey`), so this is a cast rather than an
+    // unsound write — the looseness is contained to this one line, the same
+    // way `mergeOneTask`'s `Partial<Task>` is.
+    const nextSuggestion = { ...task.suggestion, [control]: nextControl } as TaskSuggestion;
+    const next: Task = { ...task, suggestion: nextSuggestion };
+
+    if (patch.fieldValue === undefined) return next;
+    // Field name per control (Code Map): `tags` casts `readonly Tag[]` to
+    // `readonly string[]`, the type `Task.tags` has always carried.
+    if (control === 'tags') return { ...next, tags: patch.fieldValue as readonly string[] };
+    if (control === 'priority') return { ...next, priority: patch.fieldValue as Priority };
+    return { ...next, summary: patch.fieldValue as string };
+  });
+  if (!changed) return state;
+  return { ...state, tasks };
+}
+
+/**
  * The pure reducer: state in, state out, no storage.
  *
  * Separated from the writing wrapper below so the state transitions can be
@@ -245,6 +362,41 @@ export function reduce(state: StoreState, action: Action): StoreState {
       return setPendingSuggestion(state, action.id, true);
     case 'suggestion/arrived':
       return setPendingSuggestion(state, action.id, false);
+    case 'suggestion/control-punched': {
+      // The proposed value lives in `TaskSuggestion` already — read from
+      // there rather than trusting the action to carry it, so a stale
+      // dispatch always lands on what is still actually proposed. An id, a
+      // `null` suggestion or an id no Task carries all read as `undefined`
+      // here, and `applySuggestionControl`'s own no-op contract covers the
+      // rest (the control already resolved).
+      const current = state.tasks.find((task) => task.id === action.id)?.suggestion?.[action.control];
+      if (current === undefined) return state;
+      return applySuggestionControl(state, action.id, action.control, {
+        fieldValue: current.value,
+        controlValue: current.value,
+        controlState: 'punched',
+      });
+    }
+    case 'suggestion/control-edited':
+      // The user's own value, written in place of the proposed one, for this
+      // control alone (AC 2) — and the control's stored `value` moves to
+      // match, so the panel never shows a value the Task does not carry.
+      return applySuggestionControl(state, action.id, action.control, {
+        fieldValue: action.value,
+        controlValue: action.value,
+        controlState: 'punched',
+      });
+    case 'suggestion/control-struck': {
+      // The control's own current value stands — strike writes no Task field
+      // (AC 3), so `fieldValue` is omitted, and the value carried forward on
+      // the control itself is whatever it already was.
+      const current = state.tasks.find((task) => task.id === action.id)?.suggestion?.[action.control];
+      if (current === undefined) return state;
+      return applySuggestionControl(state, action.id, action.control, {
+        controlValue: current.value,
+        controlState: 'struck',
+      });
+    }
     default:
       // Unreachable while every member of the union has a case above, and the
       // thing that keeps it unreachable: an action this reducer does not know
@@ -350,6 +502,12 @@ interface StoreValue {
   readonly unCompleteTask: (id: string) => void;
   /** Removes one Task, by id, permanently (FR-4). */
   readonly deleteTask: (id: string) => void;
+  /** Punches one control of one Task's Suggestion (FR-10, Story 2.3, AC 1). */
+  readonly punchSuggestionControl: (id: string, control: SuggestionControlKey) => void;
+  /** Edits one control and applies the user's own value (FR-10, Story 2.3, AC 2). */
+  readonly editSuggestionControl: (id: string, edit: SuggestionControlEdit) => void;
+  /** Strikes one control, writing no Task field (FR-10, Story 2.3, AC 3). */
+  readonly strikeSuggestionControl: (id: string, control: SuggestionControlKey) => void;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
@@ -413,6 +571,31 @@ export function StoreProvider({ storage, ids, today, children }: StoreProviderPr
   // narrow. Deletion is the only mutation with nothing to validate, which is
   // also why it needs no domain function — a Task that is not there is not a
   // Task in a particular state (FR-4).
+  // No value to carry: the proposed value already lives in `TaskSuggestion`,
+  // and the reducer reads it from there (Story 2.3, AC 1).
+  const punchSuggestionControl = useCallback(
+    (id: string, control: SuggestionControlKey): void => {
+      dispatch({ type: 'suggestion/control-punched', id, control });
+    },
+    [],
+  );
+
+  // The control and its value ride together, as `SuggestionControlEdit`
+  // already types them, so `{ control: 'priority', value: ['school'] }`
+  // cannot reach the reducer (Story 2.3, AC 2).
+  const editSuggestionControl = useCallback((id: string, edit: SuggestionControlEdit): void => {
+    dispatch({ type: 'suggestion/control-edited', id, ...edit });
+  }, []);
+
+  // No value at all: strike writes no Task field, only the control's own
+  // state (Story 2.3, AC 3).
+  const strikeSuggestionControl = useCallback(
+    (id: string, control: SuggestionControlKey): void => {
+      dispatch({ type: 'suggestion/control-struck', id, control });
+    },
+    [],
+  );
+
   const deleteTask = useCallback((id: string): void => {
     dispatch({ type: 'task/deleted', id });
   }, []);
@@ -425,8 +608,21 @@ export function StoreProvider({ storage, ids, today, children }: StoreProviderPr
       completeTask,
       unCompleteTask,
       deleteTask,
+      punchSuggestionControl,
+      editSuggestionControl,
+      strikeSuggestionControl,
     }),
-    [state, createTaskFromText, editTaskField, completeTask, unCompleteTask, deleteTask],
+    [
+      state,
+      createTaskFromText,
+      editTaskField,
+      completeTask,
+      unCompleteTask,
+      deleteTask,
+      punchSuggestionControl,
+      editSuggestionControl,
+      strikeSuggestionControl,
+    ],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
@@ -508,4 +704,36 @@ export function useUnCompleteTask(): (id: string) => void {
  */
 export function useDeleteTask(): (id: string) => void {
   return useStore().deleteTask;
+}
+
+/**
+ * Punches one control of one Task's Suggestion (FR-10, Story 2.3, AC 1).
+ *
+ * The id and the control alone — the value is already the proposal sitting in
+ * `TaskSuggestion`, so no surface is in a position to punch a control to a
+ * value it was never shown.
+ */
+export function usePunchSuggestionControl(): (id: string, control: SuggestionControlKey) => void {
+  return useStore().punchSuggestionControl;
+}
+
+/**
+ * Edits one control and applies the user's own value in place of the proposed
+ * one (FR-10, Story 2.3, AC 2).
+ *
+ * The control and its value ride together as `SuggestionControlEdit`, so a
+ * Tags value cannot reach the Priority field or vice versa.
+ */
+export function useEditSuggestionControl(): (id: string, edit: SuggestionControlEdit) => void {
+  return useStore().editSuggestionControl;
+}
+
+/**
+ * Strikes one control, writing no Task field (FR-10, Story 2.3, AC 3).
+ *
+ * The id and the control alone: strike has no value to carry, because nothing
+ * about the Task moves.
+ */
+export function useStrikeSuggestionControl(): (id: string, control: SuggestionControlKey) => void {
+  return useStore().strikeSuggestionControl;
 }

@@ -89,9 +89,11 @@ test.describe('capture', () => {
     await capture(page, SENTENCE);
     await expect(page.locator('[data-record]')).toHaveCount(1);
 
-    const firstControl = page.locator('[data-slot="course-panel"] [data-control="1"]');
+    // Since Story 2.3, control 1 is no longer one dead circle — it is
+    // Punch/Edit/Strike, and focus lands on the first of those three.
+    const firstControlAction = page.locator('[data-slot="course-panel"] [data-control="1"] [data-slot="punch"]');
     await expect(
-      firstControl,
+      firstControlAction,
       'focus fell through to document.body on the first capture',
     ).toBeFocused();
 
@@ -102,7 +104,9 @@ test.describe('capture', () => {
     await field.click();
     await capture(page, 'Pay rent');
     await expect(page.locator('[data-record]')).toHaveCount(2);
-    await expect(page.locator('[data-slot="course-panel"] [data-control="1"]').first()).toBeFocused();
+    await expect(
+      page.locator('[data-slot="course-panel"] [data-control="1"] [data-slot="punch"]').first(),
+    ).toBeFocused();
   });
 
   test('carries the wording across the breakpoint within one page', async ({ page }) => {
@@ -1003,9 +1007,16 @@ test.describe('the course panel (Story 2.1)', () => {
     await page.goto('/');
     await capture(page, SENTENCE);
 
-    const firstControl = page.locator('[data-slot="course-panel"] [data-control="1"]');
-    await expect(firstControl).toBeFocused();
-    await expect(firstControl).toHaveAccessibleName(`1. ${labels.coursePanel.controls.tags}`);
+    // Since Story 2.3, the focusable element is the Punch button itself —
+    // control 1's group still carries the `"1. Tags"` name, and the button
+    // inside it names its own act in full.
+    const group = page.locator('[data-slot="course-panel"] [data-control="1"]');
+    await expect(group).toHaveAttribute('aria-label', `1. ${labels.coursePanel.controls.tags}`);
+    const punch = group.locator('[data-slot="punch"]');
+    await expect(punch).toBeFocused();
+    await expect(punch).toHaveAccessibleName(
+      `${labels.coursePanel.actions.punch} ${labels.coursePanel.controls.tags}`,
+    );
   });
 
   test('still proposes and renders with no keyword match at all (AC 4)', async ({ page }) => {

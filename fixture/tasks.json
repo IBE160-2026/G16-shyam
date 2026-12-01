@@ -1,0 +1,96 @@
+{
+  "referenceDate": "2026-11-16",
+  "entries": [
+    {
+      "text": "Team meeting today",
+      "tags": ["group"],
+      "priority": "high",
+      "dueDate": "2026-11-16",
+      "placement": ["due-this-week", "high-priority"]
+    },
+    {
+      "text": "Buy birthday gift tomorrow",
+      "tags": ["personal"],
+      "priority": "high",
+      "dueDate": "2026-11-17",
+      "placement": ["due-this-week", "high-priority"]
+    },
+    {
+      "text": "Clean the apartment Monday",
+      "tags": ["personal"],
+      "priority": "medium",
+      "dueDate": "2026-11-16",
+      "placement": ["due-this-week"]
+    },
+    {
+      "text": "Pay the rent Tuesday",
+      "tags": ["personal"],
+      "priority": "medium",
+      "dueDate": "2026-11-17",
+      "placement": ["due-this-week"]
+    },
+    {
+      "text": "Group presentation Wednesday",
+      "tags": ["group"],
+      "priority": "medium",
+      "dueDate": "2026-11-18",
+      "placement": ["due-this-week"]
+    },
+    {
+      "text": "Doctor appointment Thursday",
+      "tags": ["personal"],
+      "priority": "medium",
+      "dueDate": "2026-11-19",
+      "placement": ["due-this-week"]
+    },
+    {
+      "text": "Submit assignment in IBE160 Friday",
+      "tags": ["school"],
+      "priority": "high",
+      "dueDate": "2026-11-20",
+      "placement": ["due-this-week", "high-priority"]
+    },
+    {
+      "text": "Study for exam next week",
+      "tags": ["school"],
+      "priority": "high",
+      "dueDate": "2026-11-23",
+      "placement": ["high-priority"]
+    },
+    {
+      "text": "Water the plants",
+      "tags": [],
+      "priority": "medium",
+      "dueDate": "none",
+      "placement": []
+    },
+    {
+      "text": "Ask my boss about end of month invoice",
+      "tags": ["work"],
+      "priority": "medium",
+      "dueDate": "none",
+      "placement": []
+    },
+    {
+      "text": "Team sync fri afternoon",
+      "tags": ["group"],
+      "priority": "medium",
+      "dueDate": "none",
+      "placement": []
+    },
+    {
+      "text": "Clean the garage Saturday",
+      "tags": ["personal"],
+      "priority": "medium",
+      "dueDate": "none",
+      "placement": []
+    },
+    {
+      "text": "Call the gym today or tomorrow",
+      "tags": ["personal"],
+      "priority": "high",
+      "dueDate": "2026-11-16",
+      "placement": ["due-this-week", "high-priority"]
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 # Åpne punkter
 
+- [ ] 2026-12-01 [epic-2-fullfort-story-2-5-og-2-6](964-2026-12-01-11-00-00-epic-2-fullfort-story-2-5-og-2-6.md) — `useInstallPrompt`s `beforeinstallprompt`/`appinstalled`/consumed-on-prompt-logikk (Story 2.6) er udekket av automatisert test; bevisst akseptert i specen (headless Playwright trigger aldri eventet), men reelt gap om noe senere bygger videre på hooken
+
 - [ ] 2026-10-28 [suggestion-engine-research](999-2026-10-28-20-17-00-suggestion-engine-research.md) — konkurrentanalyse av Todoist/TickTick: plan-gate presentert, ikke godkjent/kjørt
 - [ ] 2026-10-28 [suggestion-engine-research](999-2026-10-28-20-17-00-suggestion-engine-research.md) — tidsmål en reell Claude Haiku 5.5-kall før PRD låser forslagsmotor-valget (responstid omstridt i kildene: 0.7–1.0s vs. 9.6–13.4s)
 - [ ] 2026-10-28 [suggestion-engine-research](999-2026-10-28-20-17-00-suggestion-engine-research.md) — bekreft gratis-kreditt-beløp og eksakt billigste OpenAI-modellnavn direkte hos leverandørene før implementasjon (modellnavn i rask endring)

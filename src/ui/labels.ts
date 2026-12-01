@@ -53,6 +53,16 @@ export const labels = {
     task: {
       title: 'TASK',
     },
+    /**
+     * Settings — a destination, added this story (Story 2.6, AC 5). It has a
+     * `tab` and a `rail` like Today, because unlike Task detail it is reached
+     * from the chrome.
+     */
+    settings: {
+      tab: 'SETTINGS',
+      rail: 'Settings',
+      title: 'SETTINGS',
+    },
   },
 
   /**
@@ -276,6 +286,47 @@ export const labels = {
     heading: 'THIS SCREEN STOPPED',
     body: 'Nothing was lost. Your tasks are still on this device, exactly as you left them.',
     action: 'BACK TO TODAY',
+  },
+
+  /**
+   * Settings — the only surface in the product where engine state or a
+   * storage-failure state is ever shown (Story 2.6, AC 1, AC 2, AC 4,
+   * UX-DR16, UX-DR18, FR-11).
+   *
+   * Every word here is a fact followed by what is still true, `recovery`'s
+   * own precedent: nothing is framed as an error, not even a storage
+   * failure, because the product forbids an error state outside the
+   * recovery panel (UX-DR22).
+   */
+  settings: {
+    /** Section headings, apparatus type, above each block below (AD-9). */
+    headings: {
+      engine: 'ENGINE',
+      storage: 'STORAGE',
+    },
+    engineStatus: {
+      /** Stated plainly, never as a warning (AC 1). Epic 6 adds a key field. */
+      noKeyConfigured: 'No API Key is configured.',
+      /** The fact that follows it — the guaranteed path is always serving. */
+      ruleEngineServing: 'The Rule Engine is serving Suggestions on this device.',
+    },
+    /**
+     * One sentence per `StorageFailure` member (AC 4, AD-6), via
+     * `storageFailureMessage` in `Settings.tsx`. Named here, by failure, so
+     * the exhaustive switch there has one string per case and nothing is
+     * spelled twice.
+     */
+    storageStatus: {
+      unavailable: 'Storage is unavailable this session, so nothing persists past this tab.',
+      quotaExceeded: 'The last save did not fit, so this device is keeping what it had before.',
+      unreadable:
+        'A previous document could not be read. It was preserved, and today starts from the defaults.',
+    },
+    install: {
+      heading: 'INSTALL',
+      /** `TaskDetail.tsx`'s apparatus-type button words, same voice. */
+      action: 'INSTALL',
+    },
   },
 
   /**

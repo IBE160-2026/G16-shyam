@@ -1,0 +1,76 @@
+import { expect, test, type Page } from '@playwright/test';
+import { labels } from '../../src/ui/labels';
+import { accessibilityViolations, expectNoHorizontalScroll, expectTargetFloor } from './helpers';
+
+/**
+ * Settings, in a real browser, at both bound widths (Story 2.6).
+ *
+ * AC 1 (the no-key wording), AC 5 (Settings is reachable as a hash route
+ * through the existing shell, not a second one), and AC 6 (`axe-core` reports
+ * no violations and nothing scrolls horizontally at 360 px or 1280 px).
+ *
+ * AC 3 (the install offer) is not reachable here: a headless Playwright run
+ * never fires `beforeinstallprompt`, so the only provable behaviour in this
+ * environment is the matrix row that matters most for a correctness gate —
+ * that no install button is rendered when the event has not fired. AC 4
+ * (storage status) is a unit-level concern — `storageFailureMessage`'s three
+ * cases are deterministic string mappings with no DOM involved — so it is
+ * exercised directly in `tests/unit/settings.test.ts` rather than by
+ * injecting a failing storage adapter here, which no existing e2e spec does
+ * either.
+ *
+ * `axe-core` here is **evidence, not a conformance claim** — it covers a
+ * subset of WCAG 2.2 AA, so a green run says the mechanical checks found
+ * nothing. It does not say the app conforms, and nothing in this repository
+ * may say that (AD-17).
+ */
+
+/** Navigates to Settings the way a person does: the chrome's own link. */
+async function openSettings(page: Page): Promise<void> {
+  await page.goto('/');
+  // Both the rail (1280 px) and the tab bar (360 px) render an anchor to the
+  // same hash; exactly one is visible at any bound width, and Playwright's
+  // `:visible` filters to it regardless of which project is running.
+  await page.locator('a[href="#/settings"]:visible').click();
+}
+
+test.describe('settings tells the truth with no key', () => {
+  test('is reached from the existing shell, as a hash route (AC 5)', async ({ page }) => {
+    await openSettings(page);
+    await expect(page).toHaveURL(/#\/settings$/);
+    await expect(page.locator('[data-surface="settings"]')).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: labels.settings.headings.engine }),
+    ).toBeVisible();
+  });
+
+  test('states plainly that no key is configured and the Rule Engine is serving (AC 1, AC 2)', async ({
+    page,
+  }) => {
+    await openSettings(page);
+    await expect(page.getByText(labels.settings.engineStatus.noKeyConfigured)).toBeVisible();
+    await expect(page.getByText(labels.settings.engineStatus.ruleEngineServing)).toBeVisible();
+  });
+
+  test('offers no install control when beforeinstallprompt has not fired', async ({ page }) => {
+    await openSettings(page);
+    // A headless run never dispatches the event, which is the normal case
+    // this assertion covers: there is nothing to offer, so nothing is
+    // rendered (AD-17's "no control that does nothing").
+    await expect(page.locator('[data-action="install"]')).toHaveCount(0);
+  });
+
+  test('does not scroll horizontally', async ({ page }) => {
+    await openSettings(page);
+    await expectNoHorizontalScroll(page);
+  });
+
+  test('reports no axe-core violations', async ({ page }) => {
+    await openSettings(page);
+    expect(
+      await accessibilityViolations(page),
+      'axe-core is evidence, never a conformance claim',
+    ).toEqual([]);
+    await expectTargetFloor(page);
+  });
+});

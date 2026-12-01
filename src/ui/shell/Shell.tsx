@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { formatRoute, TODAY_ROUTE, type Route } from '../../app/router';
+import { formatRoute, SETTINGS_ROUTE, TODAY_ROUTE, type Route } from '../../app/router';
 import { formatFullDate, formatHeaderDate, type LocalDate } from '../../core/localdate';
 import { labels } from '../labels';
 
@@ -11,18 +11,18 @@ import { labels } from '../labels';
  * title above the work area. The `xl` breakpoint is 1280 px exactly, so the
  * desktop composition turns on at the width AC 4 measures.
  *
- * **Today is still the only destination, and now it is a real link.** Story 1.1
- * drew it as an inert `aria-current` marker because there was nowhere else to
- * go and AD-17 forbids a control that does nothing. There is somewhere else to
- * go now — Task detail — so the destination becomes a native anchor carrying
- * the route's own hash (AD-16, AD-17), and it is what returns a reader to
- * Today from a Task.
+ * **Today was once the only destination, and it became a real link the
+ * moment it stopped being one.** Story 1.1 drew it as an inert `aria-current`
+ * marker because there was nowhere else to go and AD-17 forbids a control
+ * that does nothing. Task detail, entered from a record rather than the
+ * chrome, and now Settings (Story 2.6) give it somewhere to point: a native
+ * anchor carrying the route's own hash (AD-16, AD-17).
  *
- * **Extended, never replaced** (AC 5). `DESTINATIONS` is a list of one, so
- * Lists, Archive and Settings arrive in Epic 3 and Epic 8 as entries in it
- * rather than as a second shell. Nothing here is written for one destination:
- * the current-destination mark, the title and the `aria-current` all derive
- * from `route`.
+ * **Extended, never replaced** (AC 5). Settings lands here, in Epic 2
+ * (Story 2.6); Lists and Archive arrive in Epic 3 as further entries in
+ * `DESTINATIONS` rather than as a second shell. Nothing here is written for
+ * one destination: the current-destination mark, the title and the
+ * `aria-current` all derive from `route`.
  *
  * The wordmark appears twice in the markup, once per composition, because at
  * 360 px it sits in the header and at 1280 px it sits at the top of the rail.
@@ -55,6 +55,26 @@ function TodayGlyph() {
   );
 }
 
+/** A simple gear, reproduced as inline SVG — assets are vendored (AD-11). */
+function SettingsGlyph() {
+  return (
+    <svg
+      viewBox="0 0 16 17"
+      className="h-[15px] w-[14px]"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle cx="8" cy="8.5" r="2.4" />
+      <path d="M8 2.5v2.1M8 12.4v2.1M3.1 8.5h2.1M10.8 8.5h2.1M4.6 4.6l1.5 1.5M9.9 9.9l1.5 1.5M11.4 4.6l-1.5 1.5M6.1 9.9l-1.5 1.5" />
+    </svg>
+  );
+}
+
 /**
  * A place the chrome offers to go, and the words it offers it in.
  *
@@ -71,11 +91,12 @@ interface Destination {
 }
 
 /**
- * Every destination that exists at this point in the build — one (AC 5).
+ * Every destination that exists at this point in the build — two (AC 5).
  *
- * The epics file slices the other three to the stories that build what they
- * lead to: Lists and Archive in Epic 3, Settings in Epic 8. A tab for a surface
- * that does not exist is the control-that-does-nothing AD-17 rules out.
+ * The epics file slices the other two to the stories that build what they
+ * lead to: Lists and Archive in Epic 3. Settings landed here, in Epic 2
+ * (Story 2.6). A tab for a surface that does not exist is the
+ * control-that-does-nothing AD-17 rules out.
  */
 const DESTINATIONS: readonly Destination[] = [
   {
@@ -83,6 +104,12 @@ const DESTINATIONS: readonly Destination[] = [
     tab: labels.shell.today.tab,
     rail: labels.shell.today.rail,
     glyph: TodayGlyph,
+  },
+  {
+    route: SETTINGS_ROUTE,
+    tab: labels.shell.settings.tab,
+    rail: labels.shell.settings.rail,
+    glyph: SettingsGlyph,
   },
 ];
 
@@ -102,6 +129,8 @@ function surfaceTitle(route: Route): string {
   switch (route.kind) {
     case 'today':
       return labels.shell.today.title;
+    case 'settings':
+      return labels.shell.settings.title;
     case 'task':
       return labels.shell.task.title;
   }

@@ -949,6 +949,24 @@ export function useTasks(): readonly Task[] {
 }
 
 /**
+ * This session's read failure, if any — read for the first time by Settings
+ * (Story 2.6, AC 4). `null` means the last read succeeded, or none has
+ * happened yet.
+ */
+export function useReadFailure(): StorageFailure | null {
+  return useStore().state.readFailure;
+}
+
+/**
+ * This session's write failure, if any — read for the first time by Settings
+ * (Story 2.6, AC 4). `null` means the last write succeeded, or none has
+ * happened yet.
+ */
+export function useWriteFailure(): StorageFailure | null {
+  return useStore().state.writeFailure;
+}
+
+/**
  * Ids of Tasks with a Suggestion request in flight — the second source of the
  * start triangle (AD-7). Empty until Epic 6's Model Engine has a caller slow
  * enough to dispatch `suggestion/requested`.

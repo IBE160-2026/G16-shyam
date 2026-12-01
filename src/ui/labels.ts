@@ -210,7 +210,22 @@ export const labels = {
        * strike clears the undo slot rather than filling it (Boundaries).
        */
       undo: 'Undo',
+      /**
+       * Punch all / Strike all (Story 2.5, AC 4, AC 5) — plain outline
+       * controls below the three, rendered only while at least one control
+       * is `open`. Sentence case in the data; apparatus type on screen, the
+       * same casing split every other apparatus label here uses.
+       */
+      punchAll: 'Punch all',
+      strikeAll: 'Strike all',
     },
+    /**
+     * The visually-hidden microcopy beside Punch all / Strike all (AC 5,
+     * UX-DR18, UX-DR19) — names them as shortcuts rather than a fourth act,
+     * so a screen reader user is never told they do something the three
+     * controls above cannot.
+     */
+    allShortcutsHint: 'A shortcut for the three controls above — it does nothing they cannot.',
     /**
      * The struck annotation, beside the outlined numeral and its diagonal
      * line (AC 3, AC 4) — the word half of the same mark-plus-word split

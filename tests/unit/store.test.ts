@@ -1100,6 +1100,126 @@ describe('undo one accepted control (Story 2.4)', () => {
   });
 });
 
+describe('Punch all and Strike all (Story 2.5)', () => {
+  /**
+   * The I/O matrix: Punch all and Strike all act only on controls currently
+   * `open`, applying the exact per-control effect their single-control
+   * counterparts already do; Punch all folds every control it actually
+   * punches into one combined `lastReview`, undone in one step; an id no
+   * Task carries, or a Task with nothing left `open`, is a no-op down to the
+   * identical state object (AC 1, AC 2, AC 3, AC 6).
+   */
+  const suggestion: TaskSuggestion = {
+    engine: 'rule',
+    tags: { value: ['school'], state: 'open' },
+    priority: { value: 'high', state: 'open' },
+    summary: { value: 'Submit assignment', state: 'open' },
+  };
+  const withSuggestion: Task = { ...createTask('id-1', 'Submit assignment in IBE160'), suggestion };
+  const second = createTask('id-2', 'Pay rent');
+  const both: StoreState = {
+    tasks: [withSuggestion, second],
+    readFailure: null,
+    writeFailure: null,
+    pendingSuggestionTaskIds: new Set(),
+    lastReview: null,
+  };
+
+  it('Punch all, three open: all three fields and controls punch, one combined lastReview (AC 1, AC 3)', () => {
+    const next = reduce(both, { type: 'suggestion/all-punched', id: 'id-1' });
+    const task = next.tasks[0];
+    expect(task?.tags).toEqual(['school']);
+    expect(task?.priority).toBe('high');
+    expect(task?.summary).toBe('Submit assignment');
+    expect(task?.suggestion?.tags.state).toBe('punched');
+    expect(task?.suggestion?.priority.state).toBe('punched');
+    expect(task?.suggestion?.summary.state).toBe('punched');
+
+    expect(next.lastReview).toEqual({
+      taskId: 'id-1',
+      snapshots: [
+        { control: 'tags', priorFieldValue: [], priorControlValue: ['school'] },
+        { control: 'priority', priorFieldValue: 'medium', priorControlValue: 'high' },
+        { control: 'summary', priorFieldValue: null, priorControlValue: 'Submit assignment' },
+      ],
+    });
+
+    // The other Task, untouched by reference.
+    expect(next.tasks[1]).toBe(second);
+  });
+
+  it('Punch all, one already resolved: the resolved control is untouched, the other two punch, lastReview carries only those two', () => {
+    const tagsStruck = reduce(both, { type: 'suggestion/control-struck', id: 'id-1', control: 'tags' });
+    const next = reduce({ ...tagsStruck, lastReview: null }, { type: 'suggestion/all-punched', id: 'id-1' });
+
+    const task = next.tasks[0];
+    // Tags, struck before Punch all ran, is untouched.
+    expect(task?.tags).toEqual([]);
+    expect(task?.suggestion?.tags).toEqual({ value: ['school'], state: 'struck' });
+    // Priority and Summary punch as normal.
+    expect(task?.priority).toBe('high');
+    expect(task?.summary).toBe('Submit assignment');
+    expect(task?.suggestion?.priority.state).toBe('punched');
+    expect(task?.suggestion?.summary.state).toBe('punched');
+
+    expect(next.lastReview).toEqual({
+      taskId: 'id-1',
+      snapshots: [
+        { control: 'priority', priorFieldValue: 'medium', priorControlValue: 'high' },
+        { control: 'summary', priorFieldValue: null, priorControlValue: 'Submit assignment' },
+      ],
+    });
+  });
+
+  it('Punch all, none open: a no-op, down to the identical tasks array, lastReview stays null', () => {
+    const allStruck = reduce(both, { type: 'suggestion/all-struck', id: 'id-1' });
+    const next = reduce(allStruck, { type: 'suggestion/all-punched', id: 'id-1' });
+    expect(next.tasks).toBe(allStruck.tasks);
+    expect(next.lastReview).toBeNull();
+  });
+
+  it('Strike all, three open: all three controls struck, no Task field changes, lastReview stays null (AC 2)', () => {
+    const next = reduce(both, { type: 'suggestion/all-struck', id: 'id-1' });
+    const task = next.tasks[0];
+    expect(task?.tags).toEqual([]);
+    expect(task?.priority).toBe('medium');
+    expect(task?.summary).toBeNull();
+    expect(task?.suggestion?.tags.state).toBe('struck');
+    expect(task?.suggestion?.priority.state).toBe('struck');
+    expect(task?.suggestion?.summary.state).toBe('struck');
+    expect(next.lastReview).toBeNull();
+  });
+
+  it('Strike all, none open: a no-op, down to the identical tasks array', () => {
+    const allStruck = reduce(both, { type: 'suggestion/all-struck', id: 'id-1' });
+    const next = reduce(allStruck, { type: 'suggestion/all-struck', id: 'id-1' });
+    expect(next.tasks).toBe(allStruck.tasks);
+  });
+
+  it('Undo after Punch all reverts all three fields and controls in one step, and clears lastReview', () => {
+    const punchedAll = reduce(both, { type: 'suggestion/all-punched', id: 'id-1' });
+    const undone = reduce(punchedAll, { type: 'suggestion/control-undo' });
+    const task = undone.tasks[0];
+    expect(task?.tags).toEqual([]);
+    expect(task?.priority).toBe('medium');
+    expect(task?.summary).toBeNull();
+    expect(task?.suggestion?.tags).toEqual({ value: ['school'], state: 'open' });
+    expect(task?.suggestion?.priority).toEqual({ value: 'high', state: 'open' });
+    expect(task?.suggestion?.summary).toEqual({ value: 'Submit assignment', state: 'open' });
+    expect(undone.lastReview).toBeNull();
+  });
+
+  it('is a no-op, down to the identical state object, for an id no Task carries', () => {
+    const actions: Action[] = [
+      { type: 'suggestion/all-punched', id: 'missing' },
+      { type: 'suggestion/all-struck', id: 'missing' },
+    ];
+    for (const action of actions) {
+      expect(reduce(both, action)).toBe(both);
+    }
+  });
+});
+
 describe('the capture path is synchronous', () => {
   /**
    * Submit to render: the store, the field, the surface, the adapters — and,

@@ -244,7 +244,30 @@ export type Action =
    * global to the store, so no caller is ever choosing *which* undo to
    * perform (Design Notes).
    */
-  | { readonly type: 'suggestion/control-undo' };
+  | { readonly type: 'suggestion/control-undo' }
+  /**
+   * Punch all: every currently-`open` control of one Task's Suggestion,
+   * punched in one dispatched action (Story 2.5, AC 1, AC 6).
+   *
+   * Carries no control list, for the same reason `suggestion/control-punched`
+   * carries no value: `applyToAllOpenControls` reads each control's current
+   * state and proposal straight from `TaskSuggestion`, so a stale dispatch
+   * always lands on whatever is still actually `open`. Produces one combined
+   * `lastReview` across every control it actually punched, so a single undo
+   * reverts all of them (AC 3) — the reason this needs its own reducer case
+   * rather than three sequential `suggestion/control-punched` dispatches,
+   * each of which would clear the previous one's snapshot (Design Notes).
+   */
+  | { readonly type: 'suggestion/all-punched'; readonly id: string }
+  /**
+   * Strike all: every currently-`open` control of one Task's Suggestion,
+   * struck in one dispatched action (Story 2.5, AC 2, AC 6).
+   *
+   * Writes no Task field and touches `lastReview` no further than the
+   * top-of-`reduce` clear every action already performs — a single strike
+   * is not undoable today, and Strike all inherits that unchanged.
+   */
+  | { readonly type: 'suggestion/all-struck'; readonly id: string };
 
 /**
  * One patch merged into one Task, by id — what every mutation but creation is.
@@ -407,6 +430,74 @@ function controlFieldValue<K extends SuggestionControlKey>(task: Task, control: 
 }
 
 /**
+ * The three controls, in `TaskSuggestion`'s own field order — mirrors
+ * `CoursePanel.tsx`'s `CONTROLS` order (Story 2.5), the order Punch all and
+ * Strike all walk a Task's open controls in.
+ */
+const SUGGESTION_CONTROL_KEYS: readonly SuggestionControlKey[] = ['tags', 'priority', 'summary'];
+
+/**
+ * Punch all / Strike all's shared engine (Story 2.5, AC 1, AC 2, AC 6).
+ *
+ * Walks `SUGGESTION_CONTROL_KEYS` and, for each control still `open` on the
+ * named Task, applies byte-for-byte what `suggestion/control-punched` /
+ * `suggestion/control-struck` already do — the same `applySuggestionControl`
+ * and `controlFieldValue` functions, called once per open control, folding
+ * the returned state forward (AD-15, AC 6 — no new Task-field-write or
+ * control-state-write path). A control that is not `open`, a Task with no
+ * Suggestion, or an id no Task carries are all left exactly as
+ * `applySuggestionControl`'s own no-op contract already leaves them — down
+ * to the identical state object when nothing moves.
+ *
+ * `mode === 'punched'` collects one `SuggestionReviewSnapshot` per control it
+ * actually punched and, if that list is non-empty, attaches one combined
+ * `lastReview` so a single undo reverts every one of them (AC 3). Zero
+ * controls punched leaves `lastReview` at whatever the top-of-`reduce` clear
+ * already left it. `mode === 'struck'` never touches `lastReview` here,
+ * matching a single strike's own case (Design Notes).
+ */
+function applyToAllOpenControls(state: StoreState, id: string, mode: 'punched' | 'struck'): StoreState {
+  let next = state;
+  const snapshots: SuggestionReviewSnapshot[] = [];
+
+  for (const control of SUGGESTION_CONTROL_KEYS) {
+    const task = next.tasks.find((candidate) => candidate.id === id);
+    const current = task?.suggestion?.[control];
+    if (task === undefined || current === undefined || current.state !== 'open') continue;
+
+    if (mode === 'struck') {
+      next = applySuggestionControl(next, id, control, {
+        controlValue: current.value,
+        controlState: 'struck',
+      });
+      continue;
+    }
+
+    // Read before the write it precedes (Story 2.4) — the Task field's
+    // value immediately before this control's own accept.
+    const priorFieldValue = controlFieldValue(task, control);
+    const applied = applySuggestionControl(next, id, control, {
+      fieldValue: current.value,
+      controlValue: current.value,
+      controlState: 'punched',
+    });
+    if (applied === next) continue;
+    next = applied;
+    const snapshot = {
+      control,
+      priorFieldValue,
+      priorControlValue: current.value,
+    } as SuggestionReviewSnapshot;
+    snapshots.push(snapshot);
+  }
+
+  if (mode === 'punched' && snapshots.length > 0) {
+    return { ...next, lastReview: { taskId: id, snapshots } };
+  }
+  return next;
+}
+
+/**
  * One snapshot, reverted onto the Task it names — the whole of what undo does
  * to a Task (Story 2.4, AC 1).
  *
@@ -566,6 +657,10 @@ export function reduce(state: StoreState, action: Action): StoreState {
         controlState: 'struck',
       });
     }
+    case 'suggestion/all-punched':
+      return applyToAllOpenControls(state, action.id, 'punched');
+    case 'suggestion/all-struck':
+      return applyToAllOpenControls(state, action.id, 'struck');
     default:
       // Unreachable while every member of the union has a case above, and the
       // thing that keeps it unreachable: an action this reducer does not know
@@ -686,6 +781,10 @@ interface StoreValue {
   readonly strikeSuggestionControl: (id: string, control: SuggestionControlKey) => void;
   /** Undoes the most recently accepted control, if any (Story 2.4, AC 1). */
   readonly undoLastReview: () => void;
+  /** Punches every currently-`open` control of one Task's Suggestion (FR-10, Story 2.5, AC 1). */
+  readonly punchAllSuggestionControls: (id: string) => void;
+  /** Strikes every currently-`open` control of one Task's Suggestion (FR-10, Story 2.5, AC 2). */
+  readonly strikeAllSuggestionControls: (id: string) => void;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
@@ -784,6 +883,19 @@ export function StoreProvider({ storage, ids, today, children }: StoreProviderPr
     dispatch({ type: 'suggestion/control-undo' });
   }, []);
 
+  // The id alone: every control it acts on, and the value each one writes,
+  // is read from `TaskSuggestion` inside the reducer, same as a single punch
+  // (Story 2.5, AC 1, AC 6).
+  const punchAllSuggestionControls = useCallback((id: string): void => {
+    dispatch({ type: 'suggestion/all-punched', id });
+  }, []);
+
+  // The id alone, and no value to carry: Strike all writes no Task field,
+  // same as a single strike (Story 2.5, AC 2, AC 6).
+  const strikeAllSuggestionControls = useCallback((id: string): void => {
+    dispatch({ type: 'suggestion/all-struck', id });
+  }, []);
+
   const value = useMemo<StoreValue>(
     () => ({
       state,
@@ -796,6 +908,8 @@ export function StoreProvider({ storage, ids, today, children }: StoreProviderPr
       editSuggestionControl,
       strikeSuggestionControl,
       undoLastReview,
+      punchAllSuggestionControls,
+      strikeAllSuggestionControls,
     }),
     [
       state,
@@ -808,6 +922,8 @@ export function StoreProvider({ storage, ids, today, children }: StoreProviderPr
       editSuggestionControl,
       strikeSuggestionControl,
       undoLastReview,
+      punchAllSuggestionControls,
+      strikeAllSuggestionControls,
     ],
   );
 
@@ -942,4 +1058,26 @@ export function useLastReview(): LastReview | null {
  */
 export function useUndoLastReview(): () => void {
   return useStore().undoLastReview;
+}
+
+/**
+ * Punches every currently-`open` control of one Task's Suggestion, in one
+ * dispatched action (FR-10, Story 2.5, AC 1, AC 6).
+ *
+ * The id alone — every control it acts on, and the value each one writes, is
+ * read from `TaskSuggestion` inside the reducer, exactly as a single punch
+ * already is.
+ */
+export function usePunchAllSuggestionControls(): (id: string) => void {
+  return useStore().punchAllSuggestionControls;
+}
+
+/**
+ * Strikes every currently-`open` control of one Task's Suggestion, in one
+ * dispatched action (FR-10, Story 2.5, AC 2, AC 6).
+ *
+ * The id alone: Strike all has no value to carry, same as a single strike.
+ */
+export function useStrikeAllSuggestionControls(): (id: string) => void {
+  return useStore().strikeAllSuggestionControls;
 }

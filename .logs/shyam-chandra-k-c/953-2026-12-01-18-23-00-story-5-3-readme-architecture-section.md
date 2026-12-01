@@ -48,4 +48,38 @@ innholdet inn i `README.md`, med de tre mekaniske endringene fila selv navngir i
   samme tema og får samme overskriftstekst er forbudt. Innholdet under de to overskriftene er
   forskjellig (produktbegrunnelse vs. ports-and-adapters-formen), så dette tolkes som innenfor
   specens egen pre-besvarte lesning — ikke et gap, men ført her for synlighet hvis en fremtidig
-  reviewer leser AC 3 strengere.
+  reviewer leser AC 3 strengere. (løst 2026-12-01 kl. 18:31 — review fant samme spenning fra to
+  uavhengige lag og rutet den som patch: Architecture-seksjonens overskrift omdøpt til "The two
+  engines, in the architecture", se seksjonen under)
+
+## 2026-12-01 kl. 18:31 — Shyam Chandra K C
+
+### Oppgave
+Fullføre `bmad-build-auto`-kjøringen for Story 5.3: review, patch, verifisering, commit og merge
+til `main`, som del av den samme lengre økten som kjører Epic 5 story for story.
+
+### Plan
+- Kjør firelags-reviewen på diffen mot `baseline_revision` (`fed4652`).
+- Triagér hvert funn, patch det som er trivielt og reelt, utsett resten.
+- Skriv `## Auto Run Result`, sett spec til `done`, oppdater `sprint-status.yaml`, committ, merge
+  til `main`, og kjør hele CI-gaten på det mergede treet.
+
+### Resultat
+- Review: 11 funn totalt (0 high, 0 medium, 11 low). 2 patchet: katalogdiagrammet viste
+  `ui/`/`app/`/`adapters/`/`ports/` som flate topp-mapper når de faktisk ligger under `src/` i
+  dette repoet (rettet til `src/ui/` osv., kun i den limte kopien — kildefila urørt); den verbatim
+  dupliserte overskriften "Two engines, one interface" (anker-kollisjon, flagget uavhengig av både
+  edge-case-hunter og intent-alignment-laget) — Architecture-seksjonens overskrift omdøpt til "The
+  two engines, in the architecture", brødteksten urørt. 9 utsatt (alle low): en smalere
+  core-renhetsbeskrivelse enn CLAUDE.md/AD-1s fulle liste, og åtte ukildede/uspesifiserte detaljer
+  (ONNX-krasj-kilde, de to timeout-kandidatene, CSP-verten, nøkkel-lagringsformen, en
+  prd.md/epics.md-peker, latency-spikens plassering, ugyldig-nøkkel-oppførsel) — alle verbatim
+  fra den låste kildefila, som denne storyen flytter, ikke forfatter.
+- Spec satt til `done`, committet som `a4058bb` på `story/5-3-the-readme-carries-the-architecture-section`
+  (sammen med `sprint-status.yaml`: `5-3` → `done`), merget til `main` som `d5925f4`.
+- Full gate kjørt på merget `main`: typecheck ✓, lint ✓, 446 enhetstester ✓, harnessen 13/13 på
+  alle fire felt ✓, build ✓, bundle/service-worker-sjekkene ✓, 379 e2e-tester ✓.
+
+### Åpne punkter
+- Ingen nye. Neste i rekken: Story 5.4 («SM-2 is verified on a clean machine»), avhengig av
+  Story 5.1 og 5.3 (begge ferdig).

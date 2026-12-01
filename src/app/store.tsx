@@ -62,6 +62,21 @@ export interface StoreState {
    * enough for "being set" to be a real, visible state.
    */
   readonly pendingSuggestionTaskIds: ReadonlySet<string>;
+  /**
+   * The prior values of the most recently accepted control, for one step of
+   * undo (AD-7, Story 2.4).
+   *
+   * In-memory only, never written to storage and never derived from a Task's
+   * fields — same treatment as `pendingSuggestionTaskIds` above, and for the
+   * same reason: a reload starts it `null`, because no undo survives a reload
+   * either (AC 4).
+   *
+   * A **set** of snapshots, not one: punch and edit-apply, the only accept
+   * paths that exist before Story 2.5, ever produce exactly one entry, but the
+   * shape has to carry more than one without changing when Punch All lands
+   * (AC 5).
+   */
+  readonly lastReview: LastReview | null;
 }
 
 /**
@@ -116,6 +131,43 @@ type SuggestionControlValue<K extends SuggestionControlKey> = K extends 'tags'
 export type SuggestionControlEdit = {
   [K in SuggestionControlKey]: { readonly control: K; readonly value: SuggestionControlValue<K> };
 }[SuggestionControlKey];
+
+/**
+ * One control's accept, undone: which control, the Task field's value
+ * immediately before the accept, and the control's own value immediately
+ * before it (Story 2.4, AD-7).
+ *
+ * The two values are **not the proposal, re-derived** — they are whatever was
+ * actually sitting in each place a moment before punch or edit-apply wrote
+ * over it. For a plain punch the two differ in kind (the field held its old
+ * default while the control already held the proposal); for an edit,
+ * `priorControlValue` is the *original proposal*, captured before the edit's
+ * own write overwrote the control's stored value with the user's applied one
+ * (Design Notes).
+ *
+ * Distributed over `SuggestionControlKey` exactly as `SuggestionControlEdit`
+ * is above, so a Tags snapshot cannot carry a Priority's value or vice versa.
+ */
+export type SuggestionReviewSnapshot = {
+  [K in SuggestionControlKey]: {
+    readonly control: K;
+    readonly priorFieldValue: SuggestionControlValue<K>;
+    readonly priorControlValue: SuggestionControlValue<K>;
+  };
+}[SuggestionControlKey];
+
+/**
+ * The one undo slot, global to the store (Story 2.4, AD-7).
+ *
+ * `taskId` names which Task the snapshots belong to; `snapshots` is a set
+ * rather than a single entry so the shape need not change when Punch All
+ * (Story 2.5) lands, even though every accept path that exists today ever
+ * produces exactly one.
+ */
+export interface LastReview {
+  readonly taskId: string;
+  readonly snapshots: readonly SuggestionReviewSnapshot[];
+}
 
 /**
  * Every mutation, named.
@@ -183,7 +235,16 @@ export type Action =
    * field is touched — the one action in this story that writes nothing but
    * the review state itself.
    */
-  | { readonly type: 'suggestion/control-struck'; readonly id: string; readonly control: SuggestionControlKey };
+  | { readonly type: 'suggestion/control-struck'; readonly id: string; readonly control: SuggestionControlKey }
+  /**
+   * Undo: the last accepted control's Task field and `TaskSuggestion` control
+   * both revert, and the slot clears either way (Story 2.4, AC 1, AC 3).
+   *
+   * No payload beyond the type: there is exactly one `lastReview` slot,
+   * global to the store, so no caller is ever choosing *which* undo to
+   * perform (Design Notes).
+   */
+  | { readonly type: 'suggestion/control-undo' };
 
 /**
  * One patch merged into one Task, by id — what every mutation but creation is.
@@ -327,6 +388,53 @@ function applySuggestionControl<K extends SuggestionControlKey>(
 }
 
 /**
+ * The Task field one control's accept would write to, read rather than
+ * written — mirrors `applySuggestionControl`'s own field-name branching
+ * (Story 2.4), so the two stay in step by construction rather than by two
+ * copies of the same three-way switch drifting apart.
+ *
+ * Read **before** the write it precedes, which is what makes this the
+ * "immediately before the accept" value the snapshot's own doc comment
+ * promises. The cast at the end is the same looseness
+ * `applySuggestionControl`'s own write-side cast already carries: `K` is not
+ * narrowed by the `control === 'tags'` checks above it, so the compiler is
+ * told rather than proven, contained to this one line.
+ */
+function controlFieldValue<K extends SuggestionControlKey>(task: Task, control: K): SuggestionControlValue<K> {
+  if (control === 'tags') return task.tags as unknown as SuggestionControlValue<K>;
+  if (control === 'priority') return task.priority as unknown as SuggestionControlValue<K>;
+  return task.summary as unknown as SuggestionControlValue<K>;
+}
+
+/**
+ * One snapshot, reverted onto the Task it names — the whole of what undo does
+ * to a Task (Story 2.4, AC 1).
+ *
+ * Both halves move: the control's `value`/`state` go back to the proposal (or
+ * the original proposal, for an edit) and `open`, and the Task field goes back
+ * to whatever it held immediately before the accept. A Task with no
+ * Suggestion, or no matching control, is left untouched — defensive, since no
+ * caller can currently reach either case, but the reducer never assumes a
+ * caller checked (mirrors `applySuggestionControl`'s own stance).
+ */
+function revertSnapshot(task: Task, snapshot: SuggestionReviewSnapshot): Task {
+  if (task.suggestion === null) return task;
+  const revertedControl: Control<SuggestionControlValue<SuggestionControlKey>> = {
+    value: snapshot.priorControlValue,
+    state: 'open',
+  };
+  // The computed key is one of `TaskSuggestion`'s three control fields by
+  // construction, same as `applySuggestionControl`'s write — a cast rather
+  // than an unsound write, contained to this one line.
+  const nextSuggestion = { ...task.suggestion, [snapshot.control]: revertedControl } as TaskSuggestion;
+  const next: Task = { ...task, suggestion: nextSuggestion };
+
+  if (snapshot.control === 'tags') return { ...next, tags: snapshot.priorFieldValue as readonly string[] };
+  if (snapshot.control === 'priority') return { ...next, priority: snapshot.priorFieldValue as Priority };
+  return { ...next, summary: snapshot.priorFieldValue as string | null };
+}
+
+/**
  * The pure reducer: state in, state out, no storage.
  *
  * Separated from the writing wrapper below so the state transitions can be
@@ -334,6 +442,15 @@ function applySuggestionControl<K extends SuggestionControlKey>(
  * so the one place that writes is a single, visible line.
  */
 export function reduce(state: StoreState, action: Action): StoreState {
+  // Any action other than the undo itself clears the slot first, literally —
+  // including a strike, an unrelated action, and a no-op accept on an
+  // already-resolved control (Story 2.4, AC 3). A no-op when `lastReview` is
+  // already `null`: no new object, so every existing no-op contract below
+  // ("the identical state object") is untouched by a slot it never sets.
+  if (action.type !== 'suggestion/control-undo' && state.lastReview !== null) {
+    state = { ...state, lastReview: null };
+  }
+
   switch (action.type) {
     case 'task/created':
       // Newest first. The record you just captured is the one you are looking
@@ -369,23 +486,75 @@ export function reduce(state: StoreState, action: Action): StoreState {
       // `null` suggestion or an id no Task carries all read as `undefined`
       // here, and `applySuggestionControl`'s own no-op contract covers the
       // rest (the control already resolved).
-      const current = state.tasks.find((task) => task.id === action.id)?.suggestion?.[action.control];
-      if (current === undefined) return state;
-      return applySuggestionControl(state, action.id, action.control, {
+      const task = state.tasks.find((candidate) => candidate.id === action.id);
+      const current = task?.suggestion?.[action.control];
+      if (task === undefined || current === undefined) return state;
+      // Read before the write it precedes (Story 2.4) — this is the Task
+      // field's value immediately before the accept, which is what undo must
+      // put back.
+      const priorFieldValue = controlFieldValue(task, action.control);
+      const next = applySuggestionControl(state, action.id, action.control, {
         fieldValue: current.value,
         controlValue: current.value,
         controlState: 'punched',
       });
+      // A control that was not `open` is a no-op on `tasks` — the top-level
+      // clear above has already done the only thing a no-op accept does to
+      // `lastReview` (AC 3's "a no-op accept still clears" row).
+      if (next === state) return next;
+      // The snapshot's `control` is a cast rather than a proof, same as
+      // `revertSnapshot`'s own — `action.control` is not narrowed to a single
+      // member of `SuggestionControlKey` here, so the compiler is told that
+      // `priorFieldValue` and `current.value` share its specific `K`, which
+      // `applySuggestionControl`'s own three-way write just enforced at
+      // runtime.
+      const snapshot = {
+        control: action.control,
+        priorFieldValue,
+        priorControlValue: current.value,
+      } as SuggestionReviewSnapshot;
+      return { ...next, lastReview: { taskId: action.id, snapshots: [snapshot] } };
     }
-    case 'suggestion/control-edited':
+    case 'suggestion/control-edited': {
       // The user's own value, written in place of the proposed one, for this
       // control alone (AC 2) — and the control's stored `value` moves to
       // match, so the panel never shows a value the Task does not carry.
-      return applySuggestionControl(state, action.id, action.control, {
+      const task = state.tasks.find((candidate) => candidate.id === action.id);
+      const current = task?.suggestion?.[action.control];
+      if (task === undefined || current === undefined) return state;
+      const priorFieldValue = controlFieldValue(task, action.control);
+      // The *original proposal*, captured before this edit's own write
+      // overwrites the control's stored value with the user's applied one
+      // (Design Notes) — not the value the user just chose.
+      const priorControlValue = current.value;
+      const next = applySuggestionControl(state, action.id, action.control, {
         fieldValue: action.value,
         controlValue: action.value,
         controlState: 'punched',
       });
+      if (next === state) return next;
+      const snapshot = { control: action.control, priorFieldValue, priorControlValue } as SuggestionReviewSnapshot;
+      return { ...next, lastReview: { taskId: action.id, snapshots: [snapshot] } };
+    }
+    case 'suggestion/control-undo': {
+      // No payload: there is one slot, global to the store, so there is
+      // nothing to look up beyond it (Design Notes).
+      const review = state.lastReview;
+      if (review === null) return state;
+      const matchIndex = state.tasks.findIndex((task) => task.id === review.taskId);
+      // The slot clears either way (AC 3) — "Undo after the Task is gone"
+      // still clears to `null` and touches no Task (I/O matrix).
+      if (matchIndex === -1) return { ...state, lastReview: null };
+      const tasks = state.tasks.map((task, index) => {
+        if (index !== matchIndex) return task;
+        let reverted = task;
+        for (const snapshot of review.snapshots) {
+          reverted = revertSnapshot(reverted, snapshot);
+        }
+        return reverted;
+      });
+      return { ...state, tasks, lastReview: null };
+    }
     case 'suggestion/control-struck': {
       // The control's own current value stands — strike writes no Task field
       // (AC 3), so `fieldValue` is omitted, and the value carried forward on
@@ -444,8 +613,15 @@ export function createPersistingReducer(
 export function initialStoreState(storage: TaskStorage): StoreState {
   const { value, failure } = storage.readTasks();
   // Always empty: no request survives a reload either, so there is nothing to
-  // restore (AD-7).
-  return { tasks: value, readFailure: failure, writeFailure: null, pendingSuggestionTaskIds: new Set() };
+  // restore (AD-7). `lastReview` is `null` for the same reason — no undo
+  // survives a reload either (Story 2.4, AC 4).
+  return {
+    tasks: value,
+    readFailure: failure,
+    writeFailure: null,
+    pendingSuggestionTaskIds: new Set(),
+    lastReview: null,
+  };
 }
 
 /**
@@ -508,6 +684,8 @@ interface StoreValue {
   readonly editSuggestionControl: (id: string, edit: SuggestionControlEdit) => void;
   /** Strikes one control, writing no Task field (FR-10, Story 2.3, AC 3). */
   readonly strikeSuggestionControl: (id: string, control: SuggestionControlKey) => void;
+  /** Undoes the most recently accepted control, if any (Story 2.4, AC 1). */
+  readonly undoLastReview: () => void;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
@@ -600,6 +778,12 @@ export function StoreProvider({ storage, ids, today, children }: StoreProviderPr
     dispatch({ type: 'task/deleted', id });
   }, []);
 
+  // No arguments: there is exactly one slot, global to the store, so no
+  // caller is ever choosing which undo to perform (Design Notes).
+  const undoLastReview = useCallback((): void => {
+    dispatch({ type: 'suggestion/control-undo' });
+  }, []);
+
   const value = useMemo<StoreValue>(
     () => ({
       state,
@@ -611,6 +795,7 @@ export function StoreProvider({ storage, ids, today, children }: StoreProviderPr
       punchSuggestionControl,
       editSuggestionControl,
       strikeSuggestionControl,
+      undoLastReview,
     }),
     [
       state,
@@ -622,6 +807,7 @@ export function StoreProvider({ storage, ids, today, children }: StoreProviderPr
       punchSuggestionControl,
       editSuggestionControl,
       strikeSuggestionControl,
+      undoLastReview,
     ],
   );
 
@@ -736,4 +922,24 @@ export function useEditSuggestionControl(): (id: string, edit: SuggestionControl
  */
 export function useStrikeSuggestionControl(): (id: string, control: SuggestionControlKey) => void {
   return useStore().strikeSuggestionControl;
+}
+
+/**
+ * The one undo slot, global to the store (Story 2.4, AD-7).
+ *
+ * `null` whenever there is nothing to undo: no accept has happened yet this
+ * session, or anything else has happened since the last one.
+ */
+export function useLastReview(): LastReview | null {
+  return useStore().state.lastReview;
+}
+
+/**
+ * Undoes the most recently accepted control, if any (Story 2.4, AC 1).
+ *
+ * No arguments: there is exactly one slot, so no caller is ever in a position
+ * to name which undo to perform. Calling it with nothing pending is a no-op.
+ */
+export function useUndoLastReview(): () => void {
+  return useStore().undoLastReview;
 }

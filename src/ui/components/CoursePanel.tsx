@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import {
   useEditSuggestionControl,
   useEditTaskField,
+  useLastReview,
   usePunchSuggestionControl,
   useStrikeSuggestionControl,
+  useUndoLastReview,
   type SuggestionControlEdit,
   type SuggestionControlKey,
 } from '../../app/store';
@@ -189,13 +191,21 @@ export function CoursePanel({ taskId, suggestion }: CoursePanelProps) {
   const editControl = useEditSuggestionControl();
   const strikeControl = useStrikeSuggestionControl();
   const editTaskField = useEditTaskField();
+  const lastReview = useLastReview();
+  const undoLastReview = useUndoLastReview();
 
   const firstActionRef = useRef<HTMLButtonElement>(null);
   // Every control's own Punch button, by key — the mount-focus effect above
   // only ever needs control 1's, but the resolve-focus effect below needs
   // whichever control is still `open` after a sibling resolves, so every one
-  // is kept rather than only the first.
+  // is kept rather than only the first. It also doubles as where focus goes
+  // when a punched control reopens through undo (Story 2.4): a punched
+  // control's own Punch button is unmounted, but this is its DOM node from
+  // the last time it was `open`, replaced the next time that render happens.
   const punchRefs = useRef<Partial<Record<SuggestionControlKey, HTMLButtonElement | null>>>({});
+  // Every control's own Undo button, by key (Story 2.4) — at most one of
+  // these is ever mounted at a time, since `lastReview` names one control.
+  const undoRefs = useRef<Partial<Record<SuggestionControlKey, HTMLButtonElement | null>>>({});
   const [editing, setEditing] = useState<EditingState>({ key: null });
 
   // AC 10 (Story 2.1): focus moves into the panel the moment it renders for a
@@ -207,14 +217,27 @@ export function CoursePanel({ taskId, suggestion }: CoursePanelProps) {
     firstActionRef.current?.focus();
   }, []);
 
-  // One control resolving (punch, edit+apply or strike) while a sibling
-  // control is still `open` leaves that sibling's own buttons as the only
-  // focusable things this panel still owns — without this, focus falls
-  // through to `document.body`, the same failure `tests/e2e/capture.spec.ts`
-  // already guards against for the panel's first mount. The all-resolved
-  // case (every control settled, the panel itself about to unmount) is
-  // `Record.tsx`'s own job and is left alone here: `nextOpenKey` below is
-  // `undefined` in exactly that case, so this effect does nothing.
+  // One control resolving (punch, edit+apply or strike) leaves this panel's
+  // own focus somewhere specific to go, in three distinct shapes (Story 2.3,
+  // reworked for Story 2.4's AC 2):
+  //
+  // - Resolved by **strike**, with a sibling still `open`: that sibling's own
+  //   Punch button is the only focusable thing this panel still owns —
+  //   without this, focus falls through to `document.body`, the same failure
+  //   `tests/e2e/capture.spec.ts` already guards against for the panel's
+  //   first mount.
+  // - Resolved by **punch or edit-and-apply**: the control's own Undo button
+  //   is about to render in this same block, whether or not a sibling is
+  //   still `open` — AC 2 asks for it to take focus immediately, which wins
+  //   over "focus the next open control" for this specific transition.
+  // - **Un-resolved by undo** (`punched` back to `open`): the control's own
+  //   Punch button has just remounted, replacing the stale node this ref
+  //   held from before the punch.
+  //
+  // The all-resolved-and-staying-resolved case (every control settled, the
+  // panel itself about to unmount) is `Record.tsx`'s own job and is left
+  // alone here: no branch below fires for it, because no control's state
+  // moves on that transition.
   const previousControlStatesRef = useRef<Record<SuggestionControlKey, string>>({
     tags: suggestion.tags.state,
     priority: suggestion.priority.state,
@@ -227,15 +250,28 @@ export function CoursePanel({ taskId, suggestion }: CoursePanelProps) {
       priority: suggestion.priority.state,
       summary: suggestion.summary.state,
     };
+
     const resolvedControl = CONTROLS.find(({ key }) => previous[key] === 'open' && current[key] !== 'open');
     if (resolvedControl !== undefined) {
-      const nextOpenKey = CONTROLS.find(
-        ({ key }) => key !== resolvedControl.key && current[key] === 'open',
-      )?.key;
-      if (nextOpenKey !== undefined) {
-        punchRefs.current[nextOpenKey]?.focus();
+      if (current[resolvedControl.key] === 'struck') {
+        const nextOpenKey = CONTROLS.find(
+          ({ key }) => key !== resolvedControl.key && current[key] === 'open',
+        )?.key;
+        if (nextOpenKey !== undefined) {
+          punchRefs.current[nextOpenKey]?.focus();
+        }
+      } else {
+        // Punched (by punch or edit-and-apply): its Undo button is the new
+        // thing to focus, in its own block, regardless of any sibling.
+        undoRefs.current[resolvedControl.key]?.focus();
       }
     }
+
+    const reopenedControl = CONTROLS.find(({ key }) => previous[key] === 'punched' && current[key] === 'open');
+    if (reopenedControl !== undefined) {
+      punchRefs.current[reopenedControl.key]?.focus();
+    }
+
     previousControlStatesRef.current = current;
   }, [suggestion.tags.state, suggestion.priority.state, suggestion.summary.state]);
 
@@ -285,6 +321,21 @@ export function CoursePanel({ taskId, suggestion }: CoursePanelProps) {
                   <span className="min-w-0 truncate font-family-apparatus font-apparatus text-apparatus uppercase tracking-apparatus-min text-ink">
                     {resolvedValueText(key, control.value)}
                   </span>
+                  {lastReview?.taskId === taskId &&
+                    lastReview.snapshots.some((snapshot) => snapshot.control === key) && (
+                      <button
+                        type="button"
+                        ref={(element) => {
+                          undoRefs.current[key] = element;
+                        }}
+                        data-slot="undo"
+                        aria-label={`${labels.coursePanel.actions.undo} ${name}`}
+                        onClick={undoLastReview}
+                        className={`${ACTION_BUTTON} shrink-0`}
+                      >
+                        {labels.coursePanel.actions.undo}
+                      </button>
+                    )}
                 </span>
               )}
 

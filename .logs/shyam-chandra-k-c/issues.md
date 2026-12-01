@@ -1,8 +1,11 @@
 # Åpne punkter
 
 - [ ] 2026-12-01 [epic-3-story-3-1-og-3-2](961-2026-12-01-12-09-37-epic-3-story-3-1-og-3-2.md) — begge spec-filers `followup_review_recommended: true` (Story 3.1 og 3.2); et ekstra reviewpass ville gi mer trygghet rundt de nye aria-label/sentenceId/aria-current-rettingene, ikke blokkerende
-- [ ] 2026-12-01 [epic-3-story-3-1-og-3-2](961-2026-12-01-12-09-37-epic-3-story-3-1-og-3-2.md) — Epic 3 gjenstår: Story 3.3 (legenden) og Story 3.4 (Archive-destinasjonen)
+- [x] 2026-12-01 [epic-3-story-3-1-og-3-2](961-2026-12-01-12-09-37-epic-3-story-3-1-og-3-2.md) — Epic 3 gjenstår: Story 3.3 (legenden) og Story 3.4 (Archive-destinasjonen) (løst 2026-12-01 — begge bygget, reviewet og merget til `main`, se 960)
 - [ ] 2026-12-01 [epic-2-fullfort-story-2-5-og-2-6](964-2026-12-01-11-00-00-epic-2-fullfort-story-2-5-og-2-6.md) — `useInstallPrompt`s `beforeinstallprompt`/`appinstalled`/consumed-on-prompt-logikk (Story 2.6) er udekket av automatisert test; bevisst akseptert i specen (headless Playwright trigger aldri eventet), men reelt gap om noe senere bygger videre på hooken
+- [ ] 2026-12-01 [epic-3-story-3-3-og-3-4](960-2026-12-01-15-47-00-epic-3-story-3-3-og-3-4.md) — `npm run test:e2e` kjører mot det bygde `dist/`-artefaktet (`vite preview`), ikke dev-serveren; et glemt `npm run build` før en e2e-kjøring gir stille foreldede resultater. Husk å rebygge rett før hver `test:e2e`-kjøring
+- [ ] 2026-12-01 [epic-3-story-3-3-og-3-4](960-2026-12-01-15-47-00-epic-3-story-3-3-og-3-4.md) — `d6-archive.svg`s tette desktop-tabell (TASK/TAG/PRIORITY/COMPLETED/ARCHIVED/RESTORE-kolonner, egen RESTORE-knapp) er bevisst ikke bygget i Story 3.4; ny scope for en senere story om ønsket, ikke et gap i 3.4
+- [ ] 2026-12-01 [epic-3-story-3-3-og-3-4](960-2026-12-01-15-47-00-epic-3-story-3-3-og-3-4.md) — Epic 4 (Fixture og harness) er neste i rekkefølgen per `sprint-status.yaml`; ikke startet
 
 - [ ] 2026-10-28 [suggestion-engine-research](999-2026-10-28-20-17-00-suggestion-engine-research.md) — konkurrentanalyse av Todoist/TickTick: plan-gate presentert, ikke godkjent/kjørt
 - [ ] 2026-10-28 [suggestion-engine-research](999-2026-10-28-20-17-00-suggestion-engine-research.md) — tidsmål en reell Claude Haiku 5.5-kall før PRD låser forslagsmotor-valget (responstid omstridt i kildene: 0.7–1.0s vs. 9.6–13.4s)

@@ -120,4 +120,60 @@ test.describe('the Model Engine proposes, against a real call shape', () => {
     await expect(chip).toContainText(labels.coursePanel.engine.rule);
     await expect(chip).not.toContainText(labels.coursePanel.engine.model);
   });
+
+  test('going genuinely offline mid-flight (key present, consent on) still falls back to the Rule Engine, with no error anywhere', async ({
+    page,
+  }) => {
+    // No `page.route` here on purpose — this proves a real offline failure in
+    // the browser's own network layer, distinct from `capture.spec.ts`'s AC 11
+    // test, which goes offline *before* a key is ever saved and therefore
+    // proves the consent/no-key gate rather than an in-flight failure.
+    await enableCloudSuggestions(page);
+    await page.context().setOffline(true);
+
+    await capture(page, SENTENCE);
+
+    const record = page.locator('li').filter({ hasText: SENTENCE });
+    await expect(record).toHaveCount(1);
+    const chip = record.locator('[data-slot="engine-chip"]');
+    await expect(chip).toContainText(labels.coursePanel.engine.rule);
+    await expect(chip).not.toContainText(labels.coursePanel.engine.model);
+    await expect(page.locator('[role="alert"], [role="status"]')).toHaveCount(0);
+
+    await page.context().setOffline(false);
+  });
+
+  test('with Cloud Suggestions off, a key present, no request containing task text is ever issued (FR-18, NFR-8)', async ({
+    page,
+    baseURL,
+  }) => {
+    const requests: string[] = [];
+    page.on('request', (request) => {
+      requests.push(request.url());
+    });
+
+    // Key saved, Cloud Suggestions left off: `enableCloudSuggestions` saves
+    // the key and then toggles it on, so the toggle is undone here to land on
+    // exactly the state this test needs — a key present, consent withheld.
+    await enableCloudSuggestions(page);
+    await page.locator('a[href="#/settings"]:visible').click();
+    await page.locator('[data-action="toggle-cloud-suggestions"]').click();
+    await page.locator('a[href="#/today"]:visible').click();
+
+    requests.length = 0;
+    await capture(page, SENTENCE);
+
+    const record = page.locator('li').filter({ hasText: SENTENCE });
+    await expect(record).toHaveCount(1);
+    const chip = record.locator('[data-slot="engine-chip"]');
+    await expect(chip).toContainText(labels.coursePanel.engine.rule);
+
+    // The proof NFR-8 names explicitly: not just that the `api.anthropic.com`
+    // route was never fulfilled, but that nothing off this page's own origin
+    // was ever requested — a route nobody registers would pass just as
+    // vacuously if the app happened not to call it for an unrelated reason.
+    const origin = new URL(baseURL ?? '').origin;
+    const offOrigin = requests.filter((url) => new URL(url).origin !== origin);
+    expect(offOrigin, 'a request was issued with Cloud Suggestions off').toEqual([]);
+  });
 });

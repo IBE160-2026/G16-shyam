@@ -160,4 +160,25 @@ describe('classifyFailure (Story 6.4)', () => {
     expect(classifyFailure(new Error('network down'))).toEqual({ ok: false, kind: 'transient' });
     expect(classifyFailure(new Anthropic.APIConnectionTimeoutError())).toEqual({ ok: false, kind: 'transient' });
   });
+
+  // FR-9's enumerated failure modes, named individually for traceability
+  // against that list — the classification branch each hits is the same
+  // generic one `classifyFailure`'s default already covers above; these exist
+  // so a reader checking NFR-8 off against FR-9 finds "offline" and "timeout"
+  // as their own named tests rather than folded into "any other".
+
+  it('a thrown APIConnectionError (offline) classifies as transient', () => {
+    const error = new Anthropic.APIConnectionError({ message: 'Connection error.' });
+    expect(classifyFailure(error)).toEqual({ ok: false, kind: 'transient' });
+  });
+
+  it('a thrown InternalServerError (5xx) classifies as transient', () => {
+    const error = new Anthropic.InternalServerError(500, { error: { message: 'internal error' } }, undefined, new Headers());
+    expect(classifyFailure(error)).toEqual({ ok: false, kind: 'transient' });
+  });
+
+  it('a thrown APIConnectionTimeoutError (timeout) classifies as transient', () => {
+    const error = new Anthropic.APIConnectionTimeoutError();
+    expect(classifyFailure(error)).toEqual({ ok: false, kind: 'transient' });
+  });
 });

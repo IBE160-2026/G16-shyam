@@ -1,6 +1,16 @@
 import type { DateNames } from '../core/localdate';
 
 /**
+ * The provider's name, spelled exactly once (Story 6.2, AC 7, AD-11).
+ *
+ * A module-scope constant rather than a property read back from inside the
+ * same object literal: `labels.settings.cloudSuggestions.disclosure` is
+ * built from this below, and `labels.settings.providerName` re-exposes it —
+ * one spelling, two readers.
+ */
+const PROVIDER_NAME = 'Anthropic';
+
+/**
  * Every user-visible string in the application (AD-9, UX-DR18).
  *
  * Membership is a predicate and a label has no vote on it: nothing in here is
@@ -378,6 +388,34 @@ export const labels = {
       fieldLabel: 'Anthropic API Key',
       saveAction: 'SAVE',
       clearAction: 'CLEAR',
+    },
+    /**
+     * The single string constant for the provider's name (Story 6.2, AC 7,
+     * AD-11) — read by `cloudSuggestions.disclosure` below, so the name is
+     * spelled once and the disclosure composes it rather than repeating it.
+     */
+    providerName: PROVIDER_NAME,
+    /**
+     * Cloud Suggestions — the toggle and its disclosure, rendered only once
+     * an API Key is stored (Story 6.2, AC 1, AC 2, FR-18, UJ-4).
+     *
+     * `on`/`off` are the switch's own state words, the mark-plus-word split
+     * `record.completed` already uses for a different binary control: the
+     * pill is the mark, these are what a screen reader announces alongside
+     * `aria-checked`.
+     */
+    cloudSuggestions: {
+      label: 'Cloud Suggestions',
+      on: 'On',
+      off: 'Off',
+      /**
+       * The sentence `EXPERIENCE.md`'s Engine Disclosure and Failure section
+       * requires, verbatim in substance: task text goes to the provider's
+       * API, the key is the user's own, and the Rule Engine remains the
+       * fallback. Built from `providerName` above rather than naming
+       * Anthropic a second time, which is what AC 7 requires.
+       */
+      disclosure: `Turning this on sends your task text to the ${PROVIDER_NAME} API, using the API Key you entered above. The Rule Engine remains the fallback whenever a Suggestion does not arrive.`,
     },
     /**
      * One sentence per `StorageFailure` member (AC 4, AD-6), via

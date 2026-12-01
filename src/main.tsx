@@ -3,12 +3,18 @@ import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import { systemClock } from './adapters/system-clock';
 import { webIds } from './adapters/id';
-import { browserStorage, createApiKeyStorage, createTaskStorage } from './adapters/local-storage';
+import {
+  browserStorage,
+  createApiKeyStorage,
+  createSettingsStorage,
+  createTaskStorage,
+} from './adapters/local-storage';
 import { StoreProvider, useTasks } from './app/store';
 import { TODAY_ROUTE, useRoute, type Route } from './app/router';
 import { useToday } from './app/use-today';
 import { useInstallPrompt, type InstallPrompt } from './app/use-install-prompt';
 import { useApiKey, type UseApiKey } from './app/use-api-key';
+import { useCloudSuggestions, type UseCloudSuggestions } from './app/use-cloud-suggestions';
 import type { LocalDate } from './core/localdate';
 import type { Task } from './core/task';
 import { Shell } from './ui/shell/Shell';
@@ -67,6 +73,7 @@ if (container === null) {
 const backing = browserStorage();
 const taskStorage = createTaskStorage(backing);
 const apiKeyStorage = createApiKeyStorage(backing);
+const settingsStorage = createSettingsStorage(backing);
 
 /**
  * The composition: one reference date, handed to everything that needs one.
@@ -95,10 +102,18 @@ function App() {
   const install = useInstallPrompt();
   // Same shape, no timing constraint of its own (src/app/use-api-key.ts).
   const apiKey = useApiKey(apiKeyStorage);
+  // Same shape again, over the fourth document (src/app/use-cloud-suggestions.ts).
+  const cloudSuggestions = useCloudSuggestions(settingsStorage);
 
   return (
     <StoreProvider storage={taskStorage} ids={webIds} today={today}>
-      <RoutedSurface route={route} today={today} install={install} apiKey={apiKey} />
+      <RoutedSurface
+        route={route}
+        today={today}
+        install={install}
+        apiKey={apiKey}
+        cloudSuggestions={cloudSuggestions}
+      />
     </StoreProvider>
   );
 }
@@ -133,11 +148,13 @@ function RoutedSurface({
   today,
   install,
   apiKey,
+  cloudSuggestions,
 }: {
   route: Route;
   today: LocalDate;
   install: InstallPrompt;
   apiKey: UseApiKey;
+  cloudSuggestions: UseCloudSuggestions;
 }) {
   const tasks = useTasks();
   const task = route.kind === 'task' ? findRoutedTask(route, tasks) : null;
@@ -163,6 +180,8 @@ function RoutedSurface({
             hasApiKey={apiKey.hasKey}
             onSaveApiKey={apiKey.saveKey}
             onClearApiKey={apiKey.clearKey}
+            hasCloudSuggestions={cloudSuggestions.enabled}
+            onToggleCloudSuggestions={cloudSuggestions.toggle}
           />
         </ErrorBoundary>
       )}

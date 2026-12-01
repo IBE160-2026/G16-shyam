@@ -37,6 +37,13 @@ export interface SettingsProps {
   onSaveApiKey: (key: string) => void;
   /** Clears the stored key, if any. */
   onClearApiKey: () => void;
+  /**
+   * Whether Cloud Suggestions is on (Story 6.2, AD-6). Meaningless while
+   * `hasApiKey` is `false` — the toggle is not rendered then (Boundaries).
+   */
+  hasCloudSuggestions: boolean;
+  /** Flips Cloud Suggestions and persists the new value. */
+  onToggleCloudSuggestions: () => void;
 }
 
 /**
@@ -83,6 +90,8 @@ export function Settings({
   hasApiKey,
   onSaveApiKey,
   onClearApiKey,
+  hasCloudSuggestions,
+  onToggleCloudSuggestions,
 }: SettingsProps) {
   const words = labels.settings;
   const readFailure = useReadFailure();
@@ -136,6 +145,42 @@ export function Settings({
                 {words.apiKey.saveAction}
               </button>
             </form>
+          )}
+          {/*
+            Cloud Suggestions — rendered only once a key is stored, regardless
+            of its own current value (Story 6.2, AC 1, AC 2). Gated on
+            `hasApiKey`, not on `mayUseModelEngine`: whether the control
+            renders and whether a call is allowed are different questions
+            that only agree today because consent defaults off (Design
+            Notes).
+          */}
+          {hasApiKey && (
+            <div className="flex flex-col gap-[3px]" data-control="cloud-suggestions">
+              <div className="flex items-center gap-group-gap-min">
+                {/*
+                  No separate `aria-label`: the visible text already carries
+                  both the control's name and its state word, so it *is* the
+                  accessible name — the same reasoning `CLEAR DATE` and
+                  `CONFIRM DELETE` use elsewhere, and the only way to avoid
+                  `axe-core`'s `label-content-name-mismatch` on a button whose
+                  rendered text changes with state.
+                */}
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={hasCloudSuggestions}
+                  data-action="toggle-cloud-suggestions"
+                  onClick={onToggleCloudSuggestions}
+                  className={`h-button-height-max shrink-0 cursor-pointer rounded-toggle border border-ink px-group-gap-min outline-offset-2 outline-ink focus-visible:outline-2 ${
+                    hasCloudSuggestions ? 'bg-ink text-surface' : 'bg-surface text-ink'
+                  } ${APPARATUS} text-apparatus tracking-apparatus-min`}
+                >
+                  {words.cloudSuggestions.label}:{' '}
+                  {hasCloudSuggestions ? words.cloudSuggestions.on : words.cloudSuggestions.off}
+                </button>
+              </div>
+              <p>{words.cloudSuggestions.disclosure}</p>
+            </div>
           )}
         </Section>
 

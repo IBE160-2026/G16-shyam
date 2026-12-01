@@ -93,3 +93,27 @@ export interface ApiKeyStorage {
   writeKey(key: string): void;
   clearKey(): void;
 }
+
+/**
+ * Whether the user has consented to Cloud Suggestions — the fourth document,
+ * `todo.settings.v1` (Story 6.2, AD-6).
+ *
+ * **A boolean with a hard default, not a `StorageRead`/`StorageWrite`
+ * envelope.** An absent or corrupt settings document has exactly one correct
+ * reading — Cloud Suggestions is off — which is already the safe default
+ * FR-18 requires, so there is nothing a `StorageFailure` would add here: no
+ * document to preserve, no partial write to report. The same reasoning
+ * `ApiKeyStorage` already gives for a key, one document earlier.
+ *
+ * **A third, independent port**, for the same reason `ApiKeyStorage` is a
+ * second one rather than a field on `TaskStorage`: this flag and the key are
+ * two documents under one origin with nothing in common, and keeping them on
+ * separate ports is what makes Story 6.1 AC 5's "saving a key never sets this
+ * true" true by construction (two code paths, two ports) rather than by a
+ * check someone has to remember to add.
+ */
+export interface SettingsStorage {
+  /** `false` on first run and on any unreadable/absent document. */
+  readCloudSuggestions(): boolean;
+  writeCloudSuggestions(enabled: boolean): void;
+}

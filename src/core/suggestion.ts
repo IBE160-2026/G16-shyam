@@ -41,6 +41,23 @@ export function isEngine(value: unknown): value is Engine {
   return value === 'rule' || value === 'model';
 }
 
+/**
+ * Whether a Model Engine call is allowed right now (Story 6.2, AD-3).
+ *
+ * The single pure gate both of this story's two inputs feed: a stored
+ * Anthropic API Key, and the user's own Cloud Suggestions consent. Both must
+ * hold — a key with consent off, or consent with no key, both answer `false`
+ * — so the Rule Engine remains the only path until the user has both brought
+ * their own key and said yes to sending task text off-device.
+ *
+ * Pure, as AD-1 requires: no storage, no React, no I/O. Story 6.3/6.4 is the
+ * first production caller; until then this is reachable and tested but
+ * uncalled, the same pattern `suggestion/requested` already follows.
+ */
+export function mayUseModelEngine(hasKey: boolean, cloudSuggestions: boolean): boolean {
+  return hasKey && cloudSuggestions;
+}
+
 /** What an engine hands back for one Task: a value per part, and its source. */
 export interface Suggestion {
   readonly tags: readonly Tag[];

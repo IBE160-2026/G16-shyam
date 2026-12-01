@@ -12,6 +12,7 @@ import type { LocalDate } from './core/localdate';
 import type { Task } from './core/task';
 import { Shell } from './ui/shell/Shell';
 import { Today } from './ui/today/Today';
+import { Lists } from './ui/lists/Lists';
 import { TaskDetail } from './ui/task-detail/TaskDetail';
 import { Settings } from './ui/settings/Settings';
 import { ErrorBoundary } from './ui/components/ErrorBoundary';
@@ -145,6 +146,19 @@ function RoutedSurface({
       {effectiveRoute.kind === 'settings' && (
         <ErrorBoundary key="settings">
           <Settings available={install.available} promptInstall={install.promptInstall} />
+        </ErrorBoundary>
+      )}
+      {effectiveRoute.kind === 'lists' && (
+        <ErrorBoundary key="lists">
+          <Lists today={today} tasks={tasks} listId={null} />
+        </ErrorBoundary>
+      )}
+      {effectiveRoute.kind === 'list' && (
+        // No `effectiveRoute` rewrite needed for an unresolvable list id,
+        // unlike `task`'s `findRoutedTask` fallback above — `Lists.tsx`
+        // resolves that itself and renders its own index (Boundaries).
+        <ErrorBoundary key={`list/${effectiveRoute.id}`}>
+          <Lists today={today} tasks={tasks} listId={effectiveRoute.id} />
         </ErrorBoundary>
       )}
       {effectiveRoute.kind === 'task' && task !== null && (

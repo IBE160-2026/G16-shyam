@@ -25,10 +25,11 @@ const SENTENCE = 'Submit assignment in IBE160';
 
 /**
  * The one Task's stored `tags`, read back through storage rather than the
- * record's own tag patch — Epic 1 never wired the patch to render a Task's
- * actual Tags (it always draws `NO TAG`, Tags being set by hand only in Task
- * detail until this story), so the field this story writes is proved through
- * the document it lands in.
+ * record's own tag patch. The patch renders a Task's actual Tags as of
+ * Story 3.2 (`src/ui/components/Record.tsx`) — this helper simply predates
+ * that and stays the more direct proof for a test about what gets *written*,
+ * not what gets *displayed*; `tests/e2e/lists.spec.ts` is where the patch
+ * itself is asserted.
  */
 async function storedTags(page: Page): Promise<readonly string[] | undefined> {
   const items = await storedItems(page);
@@ -53,9 +54,8 @@ test.describe('punch, edit or strike one control', () => {
     await expect(panel.locator('[data-control="3"]')).toHaveAttribute('data-state', 'open');
 
     // And the field it wrote: `tags`, which this sentence proposes `school`
-    // for (FR-7) — read back through the stored document, since the record's
-    // own tag patch is not wired to display a Task's Tags (it always reads
-    // `NO TAG`, a gap this story does not close).
+    // for (FR-7) — read back through the stored document (see the helper's
+    // own doc comment for why).
     await expect(async () => {
       expect(await storedTags(page)).toEqual(['school']);
     }).toPass();

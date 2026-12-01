@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { formatRoute, SETTINGS_ROUTE, TODAY_ROUTE, type Route } from '../../app/router';
+import { formatRoute, LISTS_ROUTE, SETTINGS_ROUTE, TODAY_ROUTE, type Route } from '../../app/router';
 import { formatFullDate, formatHeaderDate, type LocalDate } from '../../core/localdate';
 import { labels } from '../labels';
 
@@ -55,6 +55,36 @@ function TodayGlyph() {
   );
 }
 
+/**
+ * A simple list mark — three rows, each a short tick beside it — reproduced
+ * as inline SVG — assets are vendored (AD-11). No approved frame draws a
+ * Lists tab glyph of its own, so this follows `TodayGlyph`/`SettingsGlyph`'s
+ * own pattern: a plain outline mark at the same 16x17 viewBox and 1.5 px
+ * stroke, naming the destination rather than decorating it.
+ */
+function ListsGlyph() {
+  return (
+    <svg
+      viewBox="0 0 16 17"
+      className="h-[15px] w-[14px]"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <line x1="5.5" y1="4.5" x2="14.5" y2="4.5" />
+      <line x1="5.5" y1="8.5" x2="14.5" y2="8.5" />
+      <line x1="5.5" y1="12.5" x2="14.5" y2="12.5" />
+      <line x1="1.5" y1="4.5" x2="2.5" y2="4.5" />
+      <line x1="1.5" y1="8.5" x2="2.5" y2="8.5" />
+      <line x1="1.5" y1="12.5" x2="2.5" y2="12.5" />
+    </svg>
+  );
+}
+
 /** A simple gear, reproduced as inline SVG — assets are vendored (AD-11). */
 function SettingsGlyph() {
   return (
@@ -106,6 +136,12 @@ const DESTINATIONS: readonly Destination[] = [
     glyph: TodayGlyph,
   },
   {
+    route: LISTS_ROUTE,
+    tab: labels.shell.lists.tab,
+    rail: labels.shell.lists.rail,
+    glyph: ListsGlyph,
+  },
+  {
     route: SETTINGS_ROUTE,
     tab: labels.shell.settings.tab,
     rail: labels.shell.settings.rail,
@@ -113,9 +149,17 @@ const DESTINATIONS: readonly Destination[] = [
   },
 ];
 
-/** Whether `route` is the destination this entry leads to. */
+/**
+ * Whether `route` is the destination this entry leads to.
+ *
+ * `route.kind === 'list'` is also current for the Lists destination
+ * (Story 3.2): an opened list is a sub-route of Lists the same way Task
+ * detail would be a sub-route of Today if Today had one, and today's single
+ * `kind === kind` check does not cover it on its own.
+ */
 function isCurrent(route: Route, destination: Destination): boolean {
-  return route.kind === destination.route.kind;
+  if (route.kind === destination.route.kind) return true;
+  return route.kind === 'list' && destination.route.kind === 'lists';
 }
 
 /**
@@ -133,6 +177,12 @@ function surfaceTitle(route: Route): string {
       return labels.shell.settings.title;
     case 'task':
       return labels.shell.task.title;
+    case 'lists':
+    case 'list':
+      // One static title for both the index and an opened list (Boundaries):
+      // the specific list's own name is its own `Band` label, shown inside
+      // the content area, never duplicated into the shell header.
+      return labels.shell.lists.title;
   }
 }
 

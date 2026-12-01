@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  LISTS_ROUTE,
   SETTINGS_ROUTE,
   TODAY_ROUTE,
   formatRoute,
@@ -30,14 +31,22 @@ describe('formatRoute', () => {
   it('writes the route literals the product uses', () => {
     expect(formatRoute(TODAY_ROUTE)).toBe('#/today');
     expect(formatRoute(SETTINGS_ROUTE)).toBe('#/settings');
+    expect(formatRoute(LISTS_ROUTE)).toBe('#/lists');
     expect(formatRoute({ kind: 'task', id: TASK_ID })).toBe(`#/task/${TASK_ID}`);
+    expect(formatRoute({ kind: 'list', id: 'tag:school' })).toBe('#/lists/tag%3Aschool');
   });
 
   it('writes a hash no hex scanner can mistake for a colour', () => {
     // `scripts/check-hex.mjs` fails a bare `#` followed by 3, 4, 6 or 8 hex
     // digits anywhere outside theme.css. Every literal starts `#/`, so the
     // product's own route spelling can never trip its own lint gate.
-    for (const route of [TODAY_ROUTE, SETTINGS_ROUTE, { kind: 'task', id: 'abc123' } as const]) {
+    for (const route of [
+      TODAY_ROUTE,
+      SETTINGS_ROUTE,
+      LISTS_ROUTE,
+      { kind: 'task', id: 'abc123' } as const,
+      { kind: 'list', id: 'abc123' } as const,
+    ]) {
       expect(formatRoute(route)).toMatch(/^#\//);
     }
   });
@@ -50,6 +59,15 @@ describe('formatRoute', () => {
     expect(formatRoute({ kind: 'task', id: 'a#b' })).toBe('#/task/a%23b');
     expect(formatRoute({ kind: 'task', id: 'a b' })).toBe('#/task/a%20b');
   });
+
+  it('percent-encodes a list id the same way, including a `tag:` prefix', () => {
+    // A Tag is unvalidated free text (`core/task.ts`), so a `/` or a `#` in
+    // one is exactly as reachable as it is for a Task id.
+    expect(formatRoute({ kind: 'list', id: 'all' })).toBe('#/lists/all');
+    expect(formatRoute({ kind: 'list', id: 'untagged' })).toBe('#/lists/untagged');
+    expect(formatRoute({ kind: 'list', id: 'tag:all' })).toBe('#/lists/tag%3Aall');
+    expect(formatRoute({ kind: 'list', id: 'tag:a/b' })).toBe('#/lists/tag%3Aa%2Fb');
+  });
 });
 
 describe('parseRoute', () => {
@@ -61,8 +79,17 @@ describe('parseRoute', () => {
     expect(parseRoute('#/settings')).toEqual(SETTINGS_ROUTE);
   });
 
+  it('reads the canonical Lists hash', () => {
+    expect(parseRoute('#/lists')).toEqual(LISTS_ROUTE);
+  });
+
   it('reads a task hash and its id', () => {
     expect(parseRoute(`#/task/${TASK_ID}`)).toEqual({ kind: 'task', id: TASK_ID });
+  });
+
+  it('reads a list hash and its id, including a `tag:` id', () => {
+    expect(parseRoute('#/lists/all')).toEqual({ kind: 'list', id: 'all' });
+    expect(parseRoute('#/lists/tag%3Aschool')).toEqual({ kind: 'list', id: 'tag:school' });
   });
 
   it('reads an absent hash as Today', () => {
@@ -90,6 +117,13 @@ describe('parseRoute', () => {
     expect(parseRoute('#/task')).toEqual(TODAY_ROUTE);
   });
 
+  it('reads a list hash with no id as the Lists index', () => {
+    // Same rule as the task route above, scoped to this destination: a list
+    // route carries an id by definition, so an empty one is the index.
+    expect(parseRoute('#/lists/')).toEqual(LISTS_ROUTE);
+    expect(parseRoute('#/lists')).toEqual(LISTS_ROUTE);
+  });
+
   it('decodes an encoded id back to itself', () => {
     expect(parseRoute('#/task/a%2Fb')).toEqual({ kind: 'task', id: 'a/b' });
     expect(parseRoute('#/task/a%20b')).toEqual({ kind: 'task', id: 'a b' });
@@ -105,6 +139,11 @@ describe('parseRoute', () => {
     expect(parseRoute('#/task/%zz')).toEqual({ kind: 'task', id: '%zz' });
   });
 
+  it('keeps a malformed escape on a list hash as text rather than raising, same as a task hash', () => {
+    expect(() => parseRoute('#/lists/%')).not.toThrow();
+    expect(parseRoute('#/lists/%')).toEqual({ kind: 'list', id: '%' });
+  });
+
   it('never throws, on anything', () => {
     const hostile = [
       '',
@@ -117,6 +156,12 @@ describe('parseRoute', () => {
       '#/task/%E0%A4%A',
       '#/TASK/abc',
       '#/today/extra',
+      '#/lists',
+      '#/lists/',
+      '#/lists//',
+      '#/lists/%',
+      '#/LISTS/abc',
+      '#/lists/extra/more',
       '#'.repeat(500),
       `#/task/${'x'.repeat(5000)}`,
       '#/task/<script>',
@@ -140,10 +185,17 @@ describe('parse and format', () => {
     const routes: readonly Route[] = [
       TODAY_ROUTE,
       SETTINGS_ROUTE,
+      LISTS_ROUTE,
       { kind: 'task', id: TASK_ID },
       { kind: 'task', id: 'a/b' },
       { kind: 'task', id: 'a b' },
       { kind: 'task', id: 'æøå' },
+      { kind: 'list', id: 'all' },
+      { kind: 'list', id: 'untagged' },
+      { kind: 'list', id: 'tag:school' },
+      { kind: 'list', id: 'tag:all' },
+      { kind: 'list', id: 'a/b' },
+      { kind: 'list', id: 'æøå' },
     ];
     for (const route of routes) {
       expect(parseRoute(formatRoute(route)), formatRoute(route)).toEqual(route);

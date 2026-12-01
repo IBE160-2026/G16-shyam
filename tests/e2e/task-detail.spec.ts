@@ -460,9 +460,10 @@ test.describe('a Task by its address', () => {
 
 test.describe('the shell across routes', () => {
   test('offers only the destinations that exist, and titles each surface', async ({ page }) => {
-    // AC 5: Today and Settings, and nothing else. Lists and Archive arrive in
-    // Epic 3 as further entries in the same component — a tab for a surface
-    // that does not exist is the control-that-does-nothing AD-17 rules out.
+    // AC 5: Today, Lists and Settings, and nothing else. Archive arrives in
+    // Epic 3's Story 3.4 as a further entry in the same component — a tab for
+    // a surface that does not exist is the control-that-does-nothing AD-17
+    // rules out.
     await seed(page, taskDocument([FULL_TASK]));
     await page.goto('/');
 
@@ -470,7 +471,7 @@ test.describe('the shell across routes', () => {
     const destinations = page.locator(
       desktop ? '[data-shell="rail"] li' : '[data-shell="tabbar"] li',
     );
-    await expect(destinations).toHaveCount(2);
+    await expect(destinations).toHaveCount(3);
 
     // Today's own link, marked as current — Task detail and Settings are
     // reached by other means, so only Today carries `aria-current` here.
@@ -494,9 +495,9 @@ test.describe('the shell across routes', () => {
     await openFirstRecord(page);
     await expect(page.locator('[data-surface="task-detail"]')).toBeVisible();
 
-    // Still the same two destinations, and neither is current: Task detail is
+    // Still the same destinations, and none is current: Task detail is
     // entered from a record, so the chrome offers it nowhere (UX-DR16).
-    await expect(destinations).toHaveCount(2);
+    await expect(destinations).toHaveCount(3);
     await expect(todayLink).not.toHaveAttribute('aria-current', 'page');
 
     // The title follows the route at both widths, in the slot each frame draws
@@ -508,6 +509,37 @@ test.describe('the shell across routes', () => {
       // m1 draws the wordmark in that slot on Today, and m6 draws TASK — so the
       // wordmark is gone from the header here rather than being drawn twice.
       await expect(page.locator('[data-shell="header"]')).not.toContainText(labels.wordmark);
+    }
+
+    // Story 3.2 widened `isCurrent` and `surfaceTitle` with a branch each for
+    // the `lists`/`list` route kinds — nothing else in this suite exercises
+    // either branch, so a revert of one would ship with the whole suite
+    // green. On the index, the Lists link carries `aria-current="page"` and
+    // the others do not; the title is the wordmark at 360 px (Lists is a
+    // destination, the same as Today) and `labels.shell.lists.title` at
+    // 1280 px.
+    const listsLink = page.locator('a[href="#/lists"]:visible');
+    await page.goto('/#/lists');
+    await expect(listsLink).toHaveAttribute('aria-current', 'page');
+    await expect(todayLink).not.toHaveAttribute('aria-current', 'page');
+    await expect(settingsLink).not.toHaveAttribute('aria-current', 'page');
+    if (desktop) {
+      await expect(page.locator('[data-shell="title"]')).toHaveText(labels.shell.lists.title);
+    } else {
+      await expect(page.locator('[data-shell="header"] h1')).toHaveText(labels.wordmark);
+    }
+
+    // An opened list (`route.kind === 'list'`) is the sub-route `isCurrent`
+    // treats as still-Lists: the Lists link stays current, and the title is
+    // unchanged — the opened list's own name is its `Band` label in the
+    // content area, never duplicated into the shell header.
+    await page.locator('[data-list-row="untagged"]').click();
+    await expect(page).toHaveURL(/#\/lists\/untagged$/);
+    await expect(listsLink).toHaveAttribute('aria-current', 'page');
+    if (desktop) {
+      await expect(page.locator('[data-shell="title"]')).toHaveText(labels.shell.lists.title);
+    } else {
+      await expect(page.locator('[data-shell="header"] h1')).toHaveText(labels.wordmark);
     }
   });
 

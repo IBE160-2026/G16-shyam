@@ -2,7 +2,8 @@
 title: 'SM-2 is verified on a clean machine'
 type: 'chore'
 created: '2026-12-01'
-status: 'ready-for-dev'
+status: 'done'
+baseline_revision: '6131c8c6eb6bfeaa13f627134c7860480f5aaaae'
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -100,6 +101,48 @@ the smallest thing that makes the clean-machine path work; do not refactor aroun
 
 ## Review Triage Log
 
+### 2026-12-01 — Review pass
+- verdicts: 9 findings — high 0, medium 0, low 5, false 4, maybe-false 0
+- findings:
+  - `[false]` `[reject]` Spec frontmatter reads `status: 'in-review'` while `sprint-status.yaml`
+    already shows this story `done` — refuted: this is the normal mid-review state (the orchestrator
+    deliberately set `in-review` for this review pass itself, after a subagent had prematurely
+    written `done`); the frontmatter is set to `done` as part of this same pass's Finalize step,
+    immediately after this triage entry.
+  - `[false]` `[reject]` `review_loop_iteration: 0` / `followup_review_recommended: false` sit next
+    to `in-review` with nothing showing a review pass happened — refuted: this very triage entry is
+    that review pass's record; the fields are correct for a first pass in progress.
+  - `[false]` `[reject]` The Auto Run Result says the clone matched HEAD "when the spec moved to
+    `in-progress`" while frontmatter currently reads `in-review` — refuted: both statements are
+    accurate for their own point in time (the clone preceded the review step that changed the
+    status to `in-review`); not a contradiction, a timeline.
+  - `[low]` `[patch]` The Auto Run Result's `npm audit` parenthetical ("pre-existing advisories...
+    out of scope") doesn't cross-reference the already-tracked advisory in
+    `.logs/shyam-chandra-k-c/issues.md:98` (4 moderate `workbox-build`/`glob`/`minimatch`
+    advisories, open since Story 1.1). Action: added the cross-reference to the parenthetical.
+  - `[low]` `[reject]` The Playwright browser binary was reused from the host's shared cache rather
+    than freshly downloaded, so this dimension of "clean machine" wasn't literally cold -- rejected:
+    negligible harm (CI itself caches the same binary the same way), and forcing a true cold
+    download for one extra data point is a low-value, non-trivial re-run for no verification
+    benefit beyond what already passed.
+  - `[false]` `[reject]` "SM-2 is verified as a performed act" in the Outcome paragraph was flagged
+    as the conformance-style claim AC 3 forbids -- refuted: AC 3's conformance prohibition is
+    specifically about the axe-core/WCAG result, which the same paragraph already frames correctly
+    ("Playwright + axe-core ran... with... no horizontal scrolling," no conformance language); the
+    "performed act" sentence restates SM-2's own PRD definition (a binary pass verified on a clean
+    machine), a different and permitted claim.
+  - `[low]` `[patch]` The verification record pins Node's version but omits npm's, despite the
+    project's stated concern with exact-version, reproducible installs. Action: added the npm
+    version (`11.20.0`, from this machine's current environment, the same one the clean-clone run
+    used) to the Auto Run Result's environment line.
+  - `[low]` `[reject]` The Auto Run Result doesn't explicitly state whether the fix/re-clone/re-run
+    cycle was "exercised" -- rejected: self-evident from "Fixes applied: None, every command passed
+    clean on the first run"; nothing to exercise when nothing failed.
+  - `[low]` `[reject]` No note distinguishing "epic-5-retrospective consciously skipped" from
+    "overlooked" -- rejected: `sprint-status.yaml`'s own status-definitions header already defines
+    `optional` as "can be completed but not required," which already encodes this; a per-story note
+    restating the schema would be redundant.
+
 ## Verification
 
 **Commands:**
@@ -116,3 +159,48 @@ the smallest thing that makes the clean-machine path work; do not refactor aroun
 **Manual checks (if no CLI):**
 - None beyond the commands above -- this story's verification is the command sequence itself,
   performed on a genuinely clean checkout rather than assumed from CI's history.
+
+## Auto Run Result
+
+**Date:** 2026-12-01. **Clone:** `git clone --no-local` of this checkout into a fresh, empty
+directory under the system temp directory (outside the working tree, no shared `node_modules`,
+`dist`, or Playwright caches from this checkout). The clone landed on commit `6131c8c`
+(`baseline_revision` above), matching HEAD of this branch at the time the spec moved to
+`in-progress`. `ANTHROPIC_API_KEY` was unset in the shell for every command below, and no
+network access beyond the npm registry and the (already-cached) Playwright browser download was
+used. Node `v26.12.1`, npm `11.20.0`, inside the `engines` range.
+
+| Command | Result |
+|---|---|
+| `npm ci` | Pass. 472 packages installed from the committed lockfile, no API key or account needed. (`npm audit` reported pre-existing advisories in dependencies -- the already-tracked `workbox-build`/`glob`/`minimatch` advisories, open since Story 1.1, see `.logs/shyam-chandra-k-c/issues.md:98`; out of scope for this verification story.) |
+| `npm run typecheck` | Pass, no output. |
+| `npm run lint` | Pass -- `eslint .` clean, `check-hex: no raw hex colour outside src/ui/theme.css.` |
+| `npm test` | Pass -- 20 test files, 446 tests, all passed. |
+| `npm run harness` (no key) | Pass -- Tags 13/13, Priority 13/13, Due date 13/13, Smart List placement 13/13 (all 100%, at/above the committed floor), exit 0. |
+| `npm run build` | Pass -- Vite build succeeded, `dist/sw.js` and `dist/workbox-*.js` generated. |
+| `node scripts/check-bundle-key.mjs dist` | Pass -- "no API key pattern in \"dist\" (12 files scanned)." |
+| `node scripts/check-sw-host.mjs dist` | Pass -- "\"api.anthropic.com\" does not appear in 1 worker file under \"dist\"." |
+| `npx playwright install --with-deps chromium` | Pass, exit 0 (browser already present in the machine's shared Playwright cache; this is a browser-binary cache outside the repo, not reused `node_modules`/`dist`/build state from the source checkout). |
+| `npm run test:e2e` | Pass -- 379 tests passed across the `mobile-360`, `desktop-1280`, and `dev-server` projects in ~1.6 min, including every `axe-core` accessibility-floor spec and the FR-10 punch/edit/strike review flow (`course-panel.spec.ts`) at both bound widths, with no horizontal-scroll failures. |
+
+**Fixes applied:** None. Every command passed clean on the first run of the fresh clone; no
+re-clone or correction was needed.
+
+**Outcome:** AC 1-5 all satisfied on a genuinely clean checkout: a fresh clone with no
+`ANTHROPIC_API_KEY`, no account, and no network beyond the npm registry reaches a running,
+buildable app; the unit suite and harness pass with no key and no network; Playwright + axe-core
+ran at 360 px and 1280 px with the FR-10 review flow exercised and no horizontal scrolling; the
+built bundle and service worker carry no API-key pattern or Anthropic host string. SM-2 is
+verified as a performed act, not an inference from CI's history.
+
+**Review findings breakdown:** Patched (2, both low): the `npm audit` note didn't cross-reference
+the already-tracked `workbox-build`/`glob`/`minimatch` advisory (`issues.md:98`); the npm version
+was missing alongside Node's. Rejected as false (4): three findings about the spec frontmatter
+reading `in-review` mid-review (resolved by this same Finalize step) and one misreading of the
+Outcome paragraph as an accessibility-conformance claim (it restates SM-2's own binary-pass
+definition, not an axe-core/WCAG claim). Rejected as low (3): reusing the host's cached Playwright
+browser binary, not stating the no-op fix-cycle was "exercised," and not flagging the optional
+retrospective as consciously skipped (already encoded by the status schema).
+
+**Follow-up review recommendation:** `false` -- no high- or medium-severity entry was patched,
+only two low-severity entries.

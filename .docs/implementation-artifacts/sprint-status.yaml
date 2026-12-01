@@ -71,7 +71,7 @@ development_status:
 
   epic-5: in-progress
   5-1-the-readme-takes-a-fresh-clone-to-a-running-app: done
-  5-2-the-readme-explains-the-ai-decision: backlog
+  5-2-the-readme-explains-the-ai-decision: done
   5-3-the-readme-carries-the-architecture-section: backlog
   5-4-sm-2-is-verified-on-a-clean-machine: backlog
   epic-5-retrospective: optional

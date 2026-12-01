@@ -106,6 +106,19 @@ export const labels = {
     onFile: 'ON FILE',
     /** Names the list of records for assistive technology. */
     listLabel: 'Tasks on file',
+    /**
+     * The three Smart List band headings (Story 3.1, FR-12, FR-13, AD-9).
+     *
+     * Plain strings only — membership is decided in `core/selectors.ts`, never
+     * here. `needAttention` is the one canonical spelling (AC 9): "Needs
+     * Attention" may not appear anywhere in code, UI strings or test
+     * selectors.
+     */
+    bands: {
+      dueThisWeek: 'Due this week',
+      needAttention: 'Need Attention',
+      highPriority: 'High priority',
+    },
   },
 
   /**

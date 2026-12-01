@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { formatRoute } from '../../app/router';
 import { useCompleteTask, useLastReview, usePendingSuggestionIds, useUnCompleteTask } from '../../app/store';
-import { formatHeaderDate, type LocalDate } from '../../core/localdate';
-import { isCompleted } from '../../core/selectors';
+import { formatFullDate, formatHeaderDate, localDateParts, type LocalDate } from '../../core/localdate';
+import { isCompleted, isDueThisWeek, isPastDue } from '../../core/selectors';
 import type { Task } from '../../core/task';
 import type { TaskSuggestion } from '../../core/suggestion';
 import { labels } from '../labels';
@@ -145,29 +145,39 @@ const DUE_SLOT =
   'shrink-0 px-[5px] py-[1px] font-family-apparatus font-apparatus text-apparatus uppercase tracking-apparatus-min tabular-nums';
 
 /**
- * The due pill — two of its four treatments (UX-DR12, corrected 2026-11-26).
+ * The due pill — all four of UX-DR12's treatments, as of Story 3.1.
  *
- * A date gets the **outlined** pill: `surface` fill, one `rule` hairline, the
- * date in apparatus type with tabular figures, formatted exactly as `d1` draws
- * every pill — `FRI 20 NOV`, weekday, zero-padded day, month, no year. No date
- * gets an **em-dash and no rect at all**, right where the pill would have been,
- * so a column of records keeps its rhythm whether the dates are there or not.
+ * A date gets one of three inks, decided entirely by the two window
+ * predicates in `core/selectors.ts` (AD-9) — never recomputed here:
  *
- * **The two window inks are Epic 3's, deliberately.** UX-DR12 names four
- * treatments: `due-week` yellow inside the current week and `attention` olive
- * with `surface` text for past due, on top of these two. Both need the window
- * computation that `core/selectors.ts` grows in Epic 3, and `epics.md`
- * annotates the inks as completed there. The accepted consequence, recorded in
- * `deferred-work.md` rather than left to be rediscovered: until then a Task due
- * tomorrow and one due next month look the same, and a past-due Task carries no
- * mark. Nothing here needs undoing when they land — the fills are additive on
- * this component and on the same `data-due` hook.
+ * - **`attention`** (olive, `surface` text): the Task is in `isPastDue`.
+ * - **`due-week`** (yellow, `ink` text): not past due, and in
+ *   `isDueThisWeek`.
+ * - **the outlined treatment** (`surface` fill, one `rule` hairline, `ink`
+ *   text): neither — a date later than this week.
  *
- * The date is formatted with `core/localdate.ts`'s `formatHeaderDate` rather
- * than a second formatter, because `MON 16 NOV` is already the pill's format;
- * the words come from `labels.dates` like every other string (AD-9).
+ * **`attention` takes precedence over `due-week`** when a Task is both past
+ * due and inside the current week (a Task due last Monday, read on
+ * Wednesday of the same week) — Boundaries' tie-break, called out here since
+ * no planning document states it: Need Attention is the more urgent state,
+ * and the pill is one visual that can carry only one ink, even though the
+ * Task still appears in *both* bands (membership stays independent;
+ * `Today.tsx` renders it in both lists).
+ *
+ * No date gets an **em-dash and no rect at all**, right where the pill would
+ * have been, so a column of records keeps its rhythm whether the dates are
+ * there or not.
+ *
+ * The date is formatted with `core/localdate.ts`'s `formatHeaderDate` for an
+ * in-year date — `MON 16 NOV`, the pill's one format since Story 1.3 — and
+ * with `formatFullDate` the moment `dueDate`'s year differs from `today`'s
+ * (AC 11): `FRI 20 NOV 2027`. The comparison is `localDateParts`, read off
+ * both dates, never a clock inside this component or inside `core/`
+ * (AD-1, AD-2). `formatHeaderDate` itself is unchanged — the mobile header
+ * shares it and still carries no year.
  */
-function DuePill({ dueDate }: { dueDate: LocalDate | null }) {
+function DuePill({ task, today }: { task: Task; today: LocalDate }) {
+  const { dueDate } = task;
   if (dueDate === null) {
     // An absence is a fact, never an error and never a prompt (UX-DR21). The
     // frame is explicit about how it is drawn — an em-dash, no pill — and
@@ -184,13 +194,25 @@ function DuePill({ dueDate }: { dueDate: LocalDate | null }) {
     );
   }
 
+  const due = isPastDue(task, today) ? 'attention' : isDueThisWeek(task, today) ? 'due-week' : 'date';
+
+  const dueParts = localDateParts(dueDate);
+  const todayParts = localDateParts(today);
+  const carriesYear = dueParts !== null && todayParts !== null && dueParts.year !== todayParts.year;
+  const text = carriesYear
+    ? formatFullDate(dueDate, labels.dates)
+    : formatHeaderDate(dueDate, labels.dates);
+
+  const inkClass =
+    due === 'attention'
+      ? 'bg-attention text-surface'
+      : due === 'due-week'
+        ? 'bg-due-week text-ink'
+        : 'border border-rule bg-surface text-ink';
+
   return (
-    <span
-      data-slot="due-pill"
-      data-due="date"
-      className={`${DUE_SLOT} border border-rule bg-surface text-ink`}
-    >
-      {formatHeaderDate(dueDate, labels.dates)}
+    <span data-slot="due-pill" data-due={due} className={`${DUE_SLOT} ${inkClass}`}>
+      {text}
     </span>
   );
 }
@@ -233,19 +255,34 @@ function StartTriangle() {
 
 export interface RecordProps {
   task: Task;
+  /** The reference date every window predicate and the due pill's year rule read (AD-2). */
+  today: LocalDate;
+  /**
+   * Which list on `Today` rendered this instance (AD-9's membership is not a
+   * partition): "Due this week" and "Need Attention" are independent
+   * predicates, so a single Task can render **two** `Record`s at once, one
+   * per list. Folded into `sentenceId` below so those two instances never
+   * share one DOM id — without it, both pills would target the same
+   * `aria-labelledby` id and one of the two overlays would resolve to no
+   * accessible name at all.
+   */
+  listContext: 'due-this-week' | 'need-attention' | 'high-priority' | 'remainder';
 }
 
-export function Record({ task }: RecordProps) {
+export function Record({ task, today, listContext }: RecordProps) {
   // The sentence's id, so the overlay can borrow it as its accessible name.
   // Derived from the Task's own id, which is unique per document by
-  // construction — no counter, and no second render producing a different one.
+  // construction — no counter, and no second render producing a different one
+  // *within the same list*. `listContext` is the discriminator for the one
+  // case a Task renders twice at once (the Due-this-week/Need-Attention
+  // overlap) — see `listContext`'s own doc comment above.
   //
   // Percent-encoded, because `aria-labelledby` is a **space-separated token
   // list**: `validateTask` admits any non-empty string as an id, so a stored id
   // containing a space would split into two tokens, neither of which resolves,
   // and the link would lose its accessible name entirely. Encoding also leaves
   // the attribute free of the characters a CSS id selector would have to escape.
-  const sentenceId = `sentence-${encodeURIComponent(task.id)}`;
+  const sentenceId = `sentence-${listContext}-${encodeURIComponent(task.id)}`;
 
   // A completed record keeps its place in the list for the whole retention
   // window (AC 4), so Epic 1 has to draw a state no approved Today frame does.
@@ -375,7 +412,7 @@ export function Record({ task }: RecordProps) {
 
             <PriorityLadder priority={task.priority} />
 
-            <DuePill dueDate={task.dueDate} />
+            <DuePill task={task} today={today} />
           </div>
         </div>
 

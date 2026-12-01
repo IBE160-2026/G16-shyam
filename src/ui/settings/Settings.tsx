@@ -1,23 +1,26 @@
-import type { ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { useReadFailure, useWriteFailure } from '../../app/store';
 import type { StorageFailure } from '../../ports/storage';
 import { labels } from '../labels';
 
 /**
  * Settings — the only surface in the product that ever renders engine/key
- * state or a storage-failure state (Story 2.6, AC 1, AC 2, AC 4).
+ * state or a storage-failure state (Story 2.6, AC 1, AC 2, AC 4; Story 6.1
+ * adds the key field itself).
  *
- * **Why it has no API Key field yet.** Every Task in this build has no key
- * configured — Story 6.1 adds the field. What this surface states is true
- * today and stays true until that story extends it: no key, so the Rule
- * Engine is the one serving Suggestions, said as two facts and never as an
- * error or a warning (UX-DR18).
+ * **The key field never renders the value once saved.** Before a save, the
+ * field is `type="password"` and holds only local component state that is
+ * never lifted into the store or any other surface. After a save, the field
+ * disappears entirely and is replaced by `keyStored`'s wording plus Clear —
+ * there is no "view" affordance anywhere, by construction rather than by a
+ * styling choice (Boundaries).
  *
- * **Why the install hook is a prop, not a module read.** `useInstallPrompt`
- * must be instantiated exactly once, at the composition root, so the event is
- * never missed while the user is on a different route (see
- * `src/app/use-install-prompt.ts`). `today` and `ids` already reach surfaces
- * this way; `available`/`promptInstall` follow the same shape.
+ * **Why the install hook (and now the key hook) are props, not a module
+ * read.** `useInstallPrompt` must be instantiated exactly once, at the
+ * composition root, so the event is never missed while the user is on a
+ * different route (see `src/app/use-install-prompt.ts`). `useApiKey` has no
+ * such timing constraint, but the same shape keeps one place — `main.tsx` —
+ * responsible for constructing every adapter (AD-1).
  */
 
 /** Apparatus type: Barlow Condensed 700, uppercase, tracked (UX-DR3). */
@@ -28,6 +31,12 @@ export interface SettingsProps {
   available: boolean;
   /** Fires the captured prompt. */
   promptInstall: () => void;
+  /** Whether an API Key is currently stored (Story 6.1, AD-6). */
+  hasApiKey: boolean;
+  /** Saves `key`. A no-op on a blank/whitespace value (`src/app/use-api-key.ts`). */
+  onSaveApiKey: (key: string) => void;
+  /** Clears the stored key, if any. */
+  onClearApiKey: () => void;
 }
 
 /**
@@ -68,10 +77,26 @@ function Section({ heading, children }: { heading: string; children: ReactNode }
   );
 }
 
-export function Settings({ available, promptInstall }: SettingsProps) {
+export function Settings({
+  available,
+  promptInstall,
+  hasApiKey,
+  onSaveApiKey,
+  onClearApiKey,
+}: SettingsProps) {
   const words = labels.settings;
   const readFailure = useReadFailure();
   const writeFailure = useWriteFailure();
+  // Local to this field only, and never read by anything else: the typed
+  // value never reaches the store, `main.tsx`, or any other surface, and it
+  // is discarded the moment a save happens (Boundaries).
+  const [draftKey, setDraftKey] = useState('');
+
+  const handleSave = (event: FormEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    onSaveApiKey(draftKey);
+    setDraftKey('');
+  };
 
   return (
     <section data-surface="settings" className="flex flex-1 flex-col">
@@ -81,8 +106,37 @@ export function Settings({ available, promptInstall }: SettingsProps) {
       >
         {/* Engine status — always present, never framed as an error (AC 1, AC 2). */}
         <Section heading={words.headings.engine}>
-          <p>{words.engineStatus.noKeyConfigured}</p>
+          <p>{hasApiKey ? words.engineStatus.keyStored : words.engineStatus.noKeyConfigured}</p>
           <p>{words.engineStatus.ruleEngineServing}</p>
+          {hasApiKey ? (
+            <button
+              type="button"
+              data-action="clear-api-key"
+              onClick={onClearApiKey}
+              className={`h-button-height-max shrink-0 cursor-pointer border border-ink bg-surface px-group-gap-min ${APPARATUS} text-apparatus tracking-apparatus-min text-ink outline-offset-2 outline-ink focus-visible:outline-2`}
+            >
+              {words.apiKey.clearAction}
+            </button>
+          ) : (
+            <form onSubmit={handleSave} className="flex items-center gap-group-gap-min">
+              <input
+                type="password"
+                data-field="api-key"
+                autoComplete="off"
+                aria-label={words.apiKey.fieldLabel}
+                value={draftKey}
+                onChange={(event) => setDraftKey(event.target.value)}
+                className="h-button-height-max flex-1 border border-ink bg-surface px-group-gap-min font-family-body font-body text-body text-ink outline-offset-2 outline-ink focus-visible:outline-2"
+              />
+              <button
+                type="submit"
+                data-action="save-api-key"
+                className={`h-button-height-max shrink-0 cursor-pointer border border-ink bg-surface px-group-gap-min ${APPARATUS} text-apparatus tracking-apparatus-min text-ink outline-offset-2 outline-ink focus-visible:outline-2`}
+              >
+                {words.apiKey.saveAction}
+              </button>
+            </form>
+          )}
         </Section>
 
         {/*

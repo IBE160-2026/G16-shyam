@@ -356,10 +356,28 @@ export const labels = {
       storage: 'STORAGE',
     },
     engineStatus: {
-      /** Stated plainly, never as a warning (AC 1). Epic 6 adds a key field. */
+      /** Stated plainly, never as a warning (AC 1). Shown only while no key is stored. */
       noKeyConfigured: 'No API Key is configured.',
+      /**
+       * The fact that follows a stored key, replacing `noKeyConfigured`
+       * (Story 6.1, AC 2). Still plain and still not a promise that the
+       * Model Engine is in use — it only names what is on the device.
+       */
+      keyStored: 'An API Key is stored on this device.',
       /** The fact that follows it — the guaranteed path is always serving. */
       ruleEngineServing: 'The Rule Engine is serving Suggestions on this device.',
+    },
+    /**
+     * The API Key field and its two controls (Story 6.1, AC 1, AC 2, AD-6,
+     * AD-8). The value typed into the field is never echoed anywhere else —
+     * `type="password"` on the input is the only place it is ever rendered,
+     * and never after it is saved.
+     */
+    apiKey: {
+      /** The field's accessible name, while no key is stored. */
+      fieldLabel: 'Anthropic API Key',
+      saveAction: 'SAVE',
+      clearAction: 'CLEAR',
     },
     /**
      * One sentence per `StorageFailure` member (AC 4, AD-6), via

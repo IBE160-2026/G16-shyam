@@ -5,7 +5,13 @@ import {
   type TaskDocument,
 } from '../core/task';
 import { TASK_SCHEMA_VERSION } from '../core/constants';
-import type { StorageFailure, StorageRead, StorageWrite, TaskStorage } from '../ports/storage';
+import type {
+  ApiKeyStorage,
+  StorageFailure,
+  StorageRead,
+  StorageWrite,
+  TaskStorage,
+} from '../ports/storage';
 
 /**
  * The only file in the application that names a storage key (AD-6).
@@ -16,15 +22,16 @@ import type { StorageFailure, StorageRead, StorageWrite, TaskStorage } from '../
  * in a position to write either. A key spelled in a second file is a second
  * file that can get it wrong.
  *
- * This story writes one of the three. `todo.settings.v1` and `todo.apikey.v1`
- * arrive with Settings in Epic 5 and belong in this file when they do.
+ * This story writes two of the three: the task document, unchanged, and
+ * `todo.apikey.v1`, added here (Story 6.1). `todo.settings.v1` arrives with
+ * Story 6.2 and belongs in this file when it does.
  *
  * It is also the only file that knows `schemaVersion` exists: it is stripped on
  * read and re-attached on write, so the store holds Tasks and nothing else
  * (AD-6).
  */
 
-/** The task document. The only key this story writes. */
+/** The task document. */
 const TASKS_KEY = 'todo.tasks.v1';
 
 /**
@@ -48,16 +55,31 @@ const BACKUP_KEY = 'todo.tasks.v1.backup';
 const PROBE_KEY = '__todo.probe__';
 
 /**
+ * The user's own Anthropic API Key (Story 6.1, AD-6, AD-8).
+ *
+ * Read and written only through `localStorage` at runtime, through
+ * `createApiKeyStorage` below — never from `import.meta.env`, `process.env`,
+ * or any build-time constant, and never logged or rendered anywhere.
+ */
+export const API_KEY_KEY = 'todo.apikey.v1';
+
+/**
  * The slice of the Web Storage API this adapter uses.
  *
  * Narrow on purpose, and injected rather than reached for: it is what lets
  * `tests/unit/local-storage.test.ts` drive an absent store and a throwing
  * `setItem` without a DOM, which are the two conditions AC 5 is about and the
  * two that are hardest to arrange in a real browser.
+ *
+ * `removeItem` widens the contract this story's `createApiKeyStorage` needs
+ * to clear a key — the ambient `localStorage` cast inside `browserStorage()`
+ * already includes it for the probe cleanup, so every real caller already
+ * satisfies this; it is not a behaviour change.
  */
 export interface WebStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem(key: string): void;
 }
 
 /**
@@ -85,7 +107,7 @@ export function browserStorage(): WebStorage | null {
     // the thing being tested, and comparing a non-nullable type to `undefined`
     // does not typecheck.
     const ambient = globalThis as {
-      localStorage?: WebStorage & { removeItem(key: string): void };
+      localStorage?: WebStorage;
     };
     const candidate = ambient.localStorage;
     if (candidate === undefined) return null;
@@ -269,5 +291,63 @@ export function createTaskStorage(backing: WebStorage | null): TaskStorage {
   };
 }
 
+/**
+ * The adapter for the user's own Anthropic API Key, over the same
+ * `WebStorage` abstraction `createTaskStorage` uses (Story 6.1, AD-6, AD-8).
+ *
+ * **No `StorageFailure` for this key.** `TaskStorage`'s failure plumbing
+ * exists because an unreadable task document has to be preserved and
+ * reported — there is no equivalent decision for a key: it is either present
+ * or it is not, and a `localStorage` that throws is treated as simply not
+ * holding one, which is indistinguishable from `backing === null` here and
+ * is exactly the no-op-in-memory behaviour AC 5's matrix row describes.
+ *
+ * `API_KEY_KEY` is exported alongside `STORAGE_KEYS` (below) for
+ * `tests/unit/local-storage.test.ts`, which has to name the key the same way
+ * `STORAGE_KEYS.tasks` already does for the task document.
+ *
+ * **Never logs, renders or re-exposes the value beyond returning it.** The
+ * only caller is `src/app/use-api-key.ts`, which turns it into a boolean and
+ * never stores the string itself in React state.
+ */
+export function createApiKeyStorage(backing: WebStorage | null): ApiKeyStorage {
+  return {
+    readKey(): string | null {
+      if (backing === null) return null;
+      try {
+        return backing.getItem(API_KEY_KEY);
+      } catch {
+        return null;
+      }
+    },
+
+    writeKey(key: string): void {
+      if (backing === null) return;
+      try {
+        backing.setItem(API_KEY_KEY, key);
+      } catch {
+        // Best effort, by necessity: there is no `StorageFailure` surface for
+        // this key (Boundaries), and the in-memory session already behaves
+        // the same whether the write silently failed or there was never a
+        // backing store to write to.
+      }
+    },
+
+    clearKey(): void {
+      if (backing === null) return;
+      try {
+        backing.removeItem(API_KEY_KEY);
+      } catch {
+        // Same reasoning as writeKey: nothing to report, nothing to do.
+      }
+    },
+  };
+}
+
 /** The keys this adapter owns, for the tests that have to name them. */
-export const STORAGE_KEYS = { tasks: TASKS_KEY, backup: BACKUP_KEY, probe: PROBE_KEY } as const;
+export const STORAGE_KEYS = {
+  tasks: TASKS_KEY,
+  backup: BACKUP_KEY,
+  probe: PROBE_KEY,
+  apikey: API_KEY_KEY,
+} as const;

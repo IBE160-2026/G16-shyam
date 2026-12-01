@@ -312,6 +312,13 @@ describe('the single writer', () => {
     expect(offenders.map((path) => relative(SRC, path))).toEqual([]);
   });
 
+  it('is the only thing in src/ that names the API Key storage key (Story 6.1, AD-6)', () => {
+    const offenders = sourceFiles()
+      .filter((path) => relative(SRC, path) !== join('adapters', 'local-storage.ts'))
+      .filter((path) => code(path).includes(STORAGE_KEYS.apikey));
+    expect(offenders.map((path) => relative(SRC, path))).toEqual([]);
+  });
+
   it('is the only thing in src/ that reaches a storage API', () => {
     const offenders = sourceFiles()
       .filter((path) => relative(SRC, path) !== join('adapters', 'local-storage.ts'))

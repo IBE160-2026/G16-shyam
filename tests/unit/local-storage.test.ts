@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   browserStorage,
+  createApiKeyStorage,
   createTaskStorage,
   migrateDocument,
   STORAGE_KEYS,
@@ -49,6 +50,9 @@ function fakeStorage(seed: Record<string, string> = {}): Fake {
       }
       items.set(key, value);
     },
+    removeItem(key) {
+      items.delete(key);
+    },
   };
 }
 
@@ -66,6 +70,82 @@ describe('the keys', () => {
     expect(STORAGE_KEYS.tasks).toBe('todo.tasks.v1');
     expect(STORAGE_KEYS.backup).toBe('todo.tasks.v1.backup');
     expect(STORAGE_KEYS.probe).toBe('__todo.probe__');
+    // Story 6.1's own key, spelled here and nowhere else (AD-6, AD-8).
+    expect(STORAGE_KEYS.apikey).toBe('todo.apikey.v1');
+  });
+});
+
+describe('createApiKeyStorage (Story 6.1, AC 1, AC 2, AC 3, AC 5)', () => {
+  it('reports no key when nothing is stored', () => {
+    const storage = createApiKeyStorage(fakeStorage());
+    expect(storage.readKey()).toBeNull();
+  });
+
+  it('saves a key under todo.apikey.v1 and reads it back, surviving a fresh adapter (reload)', () => {
+    const backing = fakeStorage();
+    const storage = createApiKeyStorage(backing);
+
+    storage.writeKey('sk-ant-example-key');
+
+    expect(backing.items.get(STORAGE_KEYS.apikey)).toBe('sk-ant-example-key');
+    // A fresh adapter over the same backing store is what a reload is: the
+    // key must come from the store, not from anything the first adapter held.
+    expect(createApiKeyStorage(backing).readKey()).toBe('sk-ant-example-key');
+  });
+
+  it('never writes todo.tasks.v1 or todo.settings.v1 when saving or clearing a key (AC 5, AD-3)', () => {
+    const backing = fakeStorage();
+    const storage = createApiKeyStorage(backing);
+
+    storage.writeKey('sk-ant-example-key');
+    storage.clearKey();
+
+    expect([...backing.items.keys()]).toEqual([]);
+    expect(backing.items.has(STORAGE_KEYS.tasks)).toBe(false);
+    expect(backing.items.has('todo.settings.v1')).toBe(false);
+  });
+
+  it('removes the key on clear, and returns null afterward', () => {
+    const backing = fakeStorage({ [STORAGE_KEYS.apikey]: 'sk-ant-example-key' });
+    const storage = createApiKeyStorage(backing);
+
+    storage.clearKey();
+
+    expect(backing.items.has(STORAGE_KEYS.apikey)).toBe(false);
+    expect(storage.readKey()).toBeNull();
+  });
+
+  it('clearing with no key stored is a harmless no-op', () => {
+    const storage = createApiKeyStorage(fakeStorage());
+    expect(() => storage.clearKey()).not.toThrow();
+    expect(storage.readKey()).toBeNull();
+  });
+
+  it('treats a null backing store as an in-memory no-op session (AC 5)', () => {
+    const storage = createApiKeyStorage(null);
+    expect(storage.readKey()).toBeNull();
+    expect(() => storage.writeKey('sk-ant-example-key')).not.toThrow();
+    expect(() => storage.clearKey()).not.toThrow();
+    // Still null: nothing was ever written anywhere to read back.
+    expect(storage.readKey()).toBeNull();
+  });
+
+  it('never throws, whatever the backing store does', () => {
+    const storage = createApiKeyStorage({
+      getItem() {
+        throw new Error('no');
+      },
+      setItem() {
+        throw new Error('no');
+      },
+      removeItem() {
+        throw new Error('no');
+      },
+    });
+    expect(() => storage.readKey()).not.toThrow();
+    expect(() => storage.writeKey('k')).not.toThrow();
+    expect(() => storage.clearKey()).not.toThrow();
+    expect(storage.readKey()).toBeNull();
   });
 });
 
@@ -170,6 +250,9 @@ describe('writing', () => {
         throw new Error('no');
       },
       setItem() {
+        throw new Error('no');
+      },
+      removeItem() {
         throw new Error('no');
       },
     });

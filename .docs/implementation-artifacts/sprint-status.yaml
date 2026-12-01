@@ -79,7 +79,7 @@ development_status:
   epic-6: in-progress
   6-1-save-and-clear-my-own-api-key: done
   6-2-turn-on-cloud-suggestions-having-been-told-what-it-means: done
-  6-3-the-model-engine-proposes-and-the-chip-says-so: backlog
+  6-3-the-model-engine-proposes-and-the-chip-says-so: done
   6-4-every-failure-is-silent-and-the-rule-engine-serves: backlog
   6-5-settings-explains-a-persistent-failure-and-only-settings: backlog
   6-6-every-fallback-path-is-covered-by-mocked-tests: backlog

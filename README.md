@@ -1,5 +1,11 @@
 # To-Do-List
 
+Try my To-Do-List Application here:
+
+[g16-shyam-59ar.vercel.app](https://g16-shyam-59ar.vercel.app)
+
+[view source code] [github.com/IBE160-2026/G16-shyam.git](https://github.com/IBE160-2026/G16-shyam.git)
+
 One typed sentence becomes a Task. A responsive PWA, browser-local, with a rule-based and a
 model-based Suggestion Engine behind one port. No backend.
 
@@ -132,8 +138,7 @@ one: [`.docs/results/engine-comparison.md`](.docs/results/engine-comparison.md).
 
 ### Model Engine Suggestion (screenshot)
 
-![A captured Task, "Submit assignment in IBE160 Friday", with its course panel open showing a
-pending Suggestion attributed to the Model Engine chip](.docs/results/model-engine-suggestion.png)
+![A captured Task, ](.docs/results/model-engine-suggestion.png)
 
 A real Suggestion from the Model Engine, via the user's own API key with Cloud Suggestions on,
 captured against the running app — not a mock. The task row on the left shows the capture as it
@@ -290,10 +295,10 @@ accuracy falls below the committed floor, so the quality bar is a gate, not a pa
 
 There are two keys, in two runtimes, and only one of them is ever read by the application.
 
-| Variable | Type | Where it lives | Notes |
-| --- | --- | --- | --- |
+| Variable                | Type             | Where it lives                                       | Notes                                                                                                                                                                         |
+| ----------------------- | ---------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The app's Anthropic key | secret, optional | entered in Settings at runtime, stored on the device | Never a build-time variable, never in the bundle, never committed, and never the project's own key. The app works fully without it, with the Rule Engine serving suggestions. |
-| `ANTHROPIC_API_KEY` | secret, optional | a Node environment variable, git-ignored | **Used only by the evaluation harness.** The application never reads it. |
+| `ANTHROPIC_API_KEY`   | secret, optional | a Node environment variable, git-ignored             | **Used only by the evaluation harness.** The application never reads it.                                                                                                |
 
 `.env.example` documents the second row only. That is the whole of the project's build-time
 configuration: there is no server, so there is no server-side place for a secret, and nothing else

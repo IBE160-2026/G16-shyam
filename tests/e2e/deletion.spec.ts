@@ -93,10 +93,11 @@ test.describe('the ACTIONS block', () => {
     await expect(block).toBeVisible();
     await expect(block.getByRole('heading', { name: labels.taskDetail.actions.heading })).toBeVisible();
 
-    // One control, and Epic 1's one: `COMPLETE` would be a second completion
-    // control and `SUGGEST AGAIN` is Epic 2's (FR-11).
-    await expect(block.locator('button')).toHaveCount(1);
-    await expect(page.locator('[data-surface="task-detail"] button')).toHaveCount(1);
+    // Two controls now: Epic 1's `DELETE` and Story 8.1's `SUGGEST AGAIN`.
+    // `COMPLETE` would be a second completion control, which the record
+    // already owns, and stays absent.
+    await expect(block.locator('button')).toHaveCount(2);
+    await expect(page.locator('[data-surface="task-detail"] button')).toHaveCount(2);
   });
 
   test('draws the control as the frames draw it — quiet, outlined, 26 px', async ({ page }) => {
@@ -138,13 +139,13 @@ test.describe('the two-step control', () => {
 
     await deleteControl(page).click();
 
-    // The word changed and nothing else did: still one button, still this
-    // Task's detail surface, still three Tasks in the document.
+    // The word changed and nothing else did: still the same two buttons,
+    // still this Task's detail surface, still three Tasks in the document.
     await expect(deleteControl(page)).toHaveText(labels.taskDetail.actions.confirmDelete);
     await expect(deleteControl(page)).toHaveAccessibleName(
       labels.taskDetail.actions.confirmDelete,
     );
-    await expect(page.locator('[data-surface="task-detail"] button')).toHaveCount(1);
+    await expect(page.locator('[data-surface="task-detail"] button')).toHaveCount(2);
     expect(new URL(page.url()).hash).toBe('#/task/fixture-1');
     expect(await storedItems(page), 'arming reached storage').toEqual(before);
   });

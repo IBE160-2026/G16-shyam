@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatFullDate, isLocalDate, type LocalDate } from '../../core/localdate';
 import { PRIORITIES, isPriority, type Priority, type Task } from '../../core/task';
-import { useDeleteTask, useEditTaskField } from '../../app/store';
+import { maySuggestAgain } from '../../core/suggestion';
+import {
+  useDeleteTask,
+  useEditTaskField,
+  usePendingSuggestionIds,
+  useRequestFreshSuggestion,
+} from '../../app/store';
 import { TODAY_ROUTE, replaceRoute } from '../../app/router';
 import { PriorityLadder } from '../components/PriorityLadder';
 import { labels } from '../labels';
@@ -416,10 +422,61 @@ export function TaskDetail({ task }: TaskDetailProps) {
           than matching one SVG stroke.
         */}
         <div className="mt-group-gap-min flex flex-wrap gap-group-gap-min border-t-[1.2px] border-rule-strong pt-group-gap-min">
+          <SuggestAgainControl task={task} />
           <DeleteControl task={task} />
         </div>
       </section>
     </section>
+  );
+}
+
+/**
+ * `SUGGEST AGAIN` — the explicit, user-triggered re-proposal (Story 8.1,
+ * FR-22, AC 1, AC 2, AC 5).
+ *
+ * **One press, no confirmation.** Unlike `DELETE`, there is nothing here to
+ * guard against: a fresh Suggestion is reviewable through the same per-
+ * control controls (`CoursePanel.tsx`, wherever this Task's record renders)
+ * as any other, and a struck or punched control already survives the
+ * refresh untouched (AC 4, AC 6) — so a second, needless press costs
+ * nothing worse than a Model Engine call this story's own gate may skip
+ * anyway.
+ *
+ * **Disabled rather than hidden**, for two independent reasons that both
+ * read the same way on screen: a refresh already pending for this Task (AC
+ * 5), and `maySuggestAgain` saying there is nothing yet to refresh (AC 2) —
+ * no control was ever struck, and the task text has not moved since the
+ * last request. A disabled native `button` is unambiguous to a screen
+ * reader and untouchable by a pointer, which is what AD-17 asks of a
+ * control that does nothing right now rather than inventing a second,
+ * explanatory state.
+ *
+ * **It writes no Task field itself.** Pressing it only calls
+ * `useRequestFreshSuggestion`, which runs the engine and merges the result
+ * into `task.suggestion` — the Task's own fields move only when a control
+ * from that Suggestion is later punched or edited, the same review
+ * discipline AD-15 already holds every proposal to.
+ */
+function SuggestAgainControl({ task }: { task: Task }) {
+  const requestFreshSuggestion = useRequestFreshSuggestion();
+  const pendingSuggestionIds = usePendingSuggestionIds();
+  const words = labels.taskDetail.actions;
+  const disabled = pendingSuggestionIds.has(task.id) || !maySuggestAgain(task);
+
+  const press = useCallback((): void => {
+    requestFreshSuggestion(task.id);
+  }, [requestFreshSuggestion, task.id]);
+
+  return (
+    <button
+      type="button"
+      data-action="suggest-again"
+      disabled={disabled}
+      onClick={press}
+      className={`h-button-height-max shrink-0 cursor-pointer border border-ink-secondary bg-surface px-group-gap-min ${APPARATUS} text-apparatus tracking-apparatus-min text-ink outline-offset-2 outline-ink focus-visible:outline-2 disabled:cursor-not-allowed disabled:opacity-50`}
+    >
+      {words.suggestAgain}
+    </button>
   );
 }
 

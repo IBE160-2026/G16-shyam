@@ -39,6 +39,8 @@ const VALID: Task = {
     priority: { value: 'high', state: 'open' },
     summary: { value: 'Submit assignment in IBE160', state: 'open' },
   },
+  strickenControls: ['summary'],
+  textAtLastSuggestion: 'Submit assignment in IBE160',
 };
 
 /** A plain object of the same shape, for the mutations below. */
@@ -47,24 +49,27 @@ function stored(overrides: Record<string, unknown> = {}): Record<string, unknown
 }
 
 describe('the Task shape', () => {
-  it('carries exactly the eight fields PRD §3 names, plus the optional Suggestion, and no derived flag', () => {
+  it('carries exactly the eight fields PRD §3 names, plus the optional Suggestion fields, and no derived flag', () => {
     const task = createTask('id-1', 'Pay rent');
     // `Project` is absent on purpose — Tier 3, Epic 8. A `completed` or
     // `archived` boolean is absent on principle: both are computed from
     // `completedAt`, and a stored flag would be a second source of truth
-    // (AD-7). `suggestion` is the one field PRD §3 does not name directly —
-    // it is optional and defaults to `null`, which is why adding it did not
-    // bump `TASK_SCHEMA_VERSION` (AD-6, Epic 2).
+    // (AD-7). `suggestion`, `strickenControls` and `textAtLastSuggestion`
+    // are the fields PRD §3 does not name directly — all three are optional
+    // and default to `null`/`[]`, which is why adding any of them did not
+    // bump `TASK_SCHEMA_VERSION` (AD-6, Epic 2, Story 8.1).
     expect(Object.keys(task).sort()).toEqual([
       'completedAt',
       'dueDate',
       'id',
       'notes',
       'priority',
+      'strickenControls',
       'suggestion',
       'summary',
       'tags',
       'text',
+      'textAtLastSuggestion',
     ]);
   });
 
@@ -79,6 +84,8 @@ describe('the Task shape', () => {
       summary: null,
       completedAt: null,
       suggestion: null,
+      strickenControls: [],
+      textAtLastSuggestion: null,
     });
   });
 
@@ -137,7 +144,23 @@ describe('validateTask', () => {
       summary: null,
       completedAt: null,
       suggestion: null,
+      strickenControls: [],
+      textAtLastSuggestion: null,
     });
+  });
+
+  it('reads an absent strickenControls/textAtLastSuggestion as their defaults on a document predating Story 8.1', () => {
+    // The exact AD-6 case this story adds: a document written before either
+    // field existed must stay readable with no migration.
+    const task = validateTask(stored({ strickenControls: undefined, textAtLastSuggestion: undefined }));
+    expect(task?.strickenControls).toEqual([]);
+    expect(task?.textAtLastSuggestion).toBeNull();
+  });
+
+  it('accepts every valid SuggestionControlKey in strickenControls, and rejects an unknown one', () => {
+    expect(validateTask(stored({ strickenControls: ['tags', 'priority', 'summary'] }))).not.toBeNull();
+    expect(validateTask(stored({ strickenControls: ['tags', 'notes'] }))).toBeNull();
+    expect(validateTask(stored({ strickenControls: 'tags' }))).toBeNull();
   });
 
   it('drops a field the shape does not have', () => {
@@ -176,6 +199,9 @@ describe('validateTask', () => {
       stored({ suggestion: { ...VALID.suggestion, tags: { value: ['urgent'], state: 'open' } } }),
       stored({ suggestion: { ...VALID.suggestion, priority: { value: 'urgent', state: 'open' } } }),
       stored({ suggestion: { ...VALID.suggestion, summary: { value: 7, state: 'open' } } }),
+      stored({ strickenControls: ['urgent'] }),
+      stored({ strickenControls: 'tags' }),
+      stored({ textAtLastSuggestion: 7 }),
     ];
     for (const value of wrong) {
       expect(validateTask(value), JSON.stringify(value)).toBeNull();

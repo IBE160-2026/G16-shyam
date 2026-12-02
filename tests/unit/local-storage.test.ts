@@ -301,6 +301,8 @@ describe('writing', () => {
         priority: { value: 'high', state: 'punched' },
         summary: { value: 'Keep my spacing', state: 'struck' },
       },
+      strickenControls: ['summary'],
+      textAtLastSuggestion: '  Keep   my spacing  ',
     };
 
     storage.writeTasks([rich]);
@@ -460,6 +462,8 @@ describe('the migration chain', () => {
         summary: null,
         completedAt: null,
         suggestion: null,
+        strickenControls: [],
+        textAtLastSuggestion: null,
       },
     ]);
   });

@@ -13,7 +13,7 @@
  */
 
 import { z } from 'zod';
-import type { Priority } from './task';
+import type { Priority, Task } from './task';
 import { capAtWordBoundary } from './rule-engine';
 import { SUMMARY_MAX_LENGTH } from './constants';
 
@@ -85,6 +85,24 @@ export interface TaskSuggestion {
   readonly tags: Control<readonly Tag[]>;
   readonly priority: Control<Priority>;
   readonly summary: Control<string>;
+}
+
+/**
+ * The three parts of a Suggestion a user can act on independently (FR-10,
+ * Story 2.3) — `TaskSuggestion`'s own three control keys, named rather than
+ * re-derived with `keyof`, because `engine` is a fourth key of that interface
+ * and is not a control.
+ *
+ * Moved here from `src/app/store.tsx` (Story 8.1, Code Map): `core/task.ts`
+ * needs it for `Task.strickenControls`, and `core/` may not import from
+ * `app/` (AD-1). `src/app/store.tsx` re-exports it so every existing import
+ * site there keeps working unchanged.
+ */
+export type SuggestionControlKey = 'tags' | 'priority' | 'summary';
+
+/** Whether `value` is one of the three `SuggestionControlKey`s. */
+export function isSuggestionControlKey(value: unknown): value is SuggestionControlKey {
+  return value === 'tags' || value === 'priority' || value === 'summary';
 }
 
 /**
@@ -168,4 +186,73 @@ export function boundModelSuggestion(raw: {
     lowerPriority === 'high' || lowerPriority === 'medium' || lowerPriority === 'low' ? lowerPriority : 'medium';
   const summary = capAtWordBoundary(raw.summary.trim(), SUMMARY_MAX_LENGTH);
   return { tags, priority, summary, engine: 'model' };
+}
+
+/**
+ * One control's fresh value, resolved against whatever it held before a
+ * refresh (Story 8.1, AC 4, AC 6).
+ *
+ * A `punched` control is returned **verbatim** — the fresh value for that
+ * control key is dropped, not merged (Boundaries: "the fresh engine value for
+ * that control key is dropped"). Otherwise the fresh value is kept, with its
+ * state resolved to `'struck'` when `struckKey` says this control was ever
+ * struck for the Task, or `'open'` when it was not — never `'punched'`,
+ * because a fresh proposal is not yet accepted.
+ */
+function resolveFreshControl<T>(existingControl: Control<T> | undefined, freshValue: T, struckKey: boolean): Control<T> {
+  if (existingControl !== undefined && existingControl.state === 'punched') return existingControl;
+  return { value: freshValue, state: struckKey ? 'struck' : 'open' };
+}
+
+/**
+ * A fresh engine `Suggestion`, merged onto a Task's existing `TaskSuggestion`
+ * (or `null`, for a Task with no prior Suggestion) — the whole of what
+ * "Suggest again" does to the review record (Story 8.1, AC 4, AC 6).
+ *
+ * Per control key: a `punched` existing control survives untouched (AC 6); a
+ * key in `strickenControls` gets the fresh value but moves straight to
+ * `'struck'`, never `'open'` (AC 4 — a control key ever struck for this Task
+ * stays struck on every subsequent refresh); every other key gets the fresh
+ * value, `'open'`. `engine` always comes from `fresh`, since one engine call
+ * produces all three parts together.
+ *
+ * Pure (AD-1): this is the one place both the reducer
+ * (`suggestion/refreshed`) and, indirectly through it, the UI's enablement
+ * check share, so the merge rule cannot drift between the two.
+ */
+export function mergeFreshSuggestion(
+  existing: TaskSuggestion | null,
+  fresh: Suggestion,
+  strickenControls: readonly SuggestionControlKey[],
+): TaskSuggestion {
+  const struck = new Set(strickenControls);
+  return {
+    engine: fresh.engine,
+    tags: resolveFreshControl(existing?.tags, fresh.tags, struck.has('tags')),
+    priority: resolveFreshControl(existing?.priority, fresh.priority, struck.has('priority')),
+    summary: resolveFreshControl(existing?.summary, fresh.summary, struck.has('summary')),
+  };
+}
+
+/**
+ * Whether "Suggest again" is available for `task` right now (Story 8.1, AC
+ * 2), independent of whether a refresh is already pending (that is
+ * `pendingSuggestionTaskIds`'s own concern, checked at the call site in
+ * `src/app/store.tsx` and `src/ui/task-detail/TaskDetail.tsx`, AC 5).
+ *
+ * `true` when there is no Suggestion yet (nothing to refine, but also nothing
+ * refused — a Task can reach Task detail before Epic 6 gates a proposal at
+ * all), when any control was ever struck, or when the task text has moved
+ * since the last Suggestion was requested. `textAtLastSuggestion === null`
+ * reads as "never requested", which a fresh Task's own `null` already means,
+ * so that branch is deliberately excluded rather than comparing against an
+ * empty string.
+ */
+export function maySuggestAgain(task: Task): boolean {
+  if (task.suggestion === null) return true;
+  const { tags, priority, summary } = task.suggestion;
+  if (tags.state === 'struck' || priority.state === 'struck' || summary.state === 'struck') {
+    return true;
+  }
+  return task.textAtLastSuggestion !== null && task.text !== task.textAtLastSuggestion;
 }

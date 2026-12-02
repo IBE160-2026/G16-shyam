@@ -75,6 +75,8 @@ describe('Smart List placement against the Fixture', () => {
         summary: null,
         completedAt: null,
         suggestion: null,
+        strickenControls: [],
+        textAtLastSuggestion: null,
       };
 
       expect(isDueThisWeek(probe, today)).toBe(entry.placement.includes('due-this-week'));

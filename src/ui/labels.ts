@@ -573,10 +573,11 @@ export const labels = {
      * The `ACTIONS` block — what can be *done* to the Task, below what it is
      * (`m6` at x=14 y=451, `d5` in the right column at y=420).
      *
-     * One control of the three the frames draw: `COMPLETE` would be a second
-     * completion control, which the record already owns, and `SUGGEST AGAIN` is
-     * Epic 2's (FR-11). The two caption lines the frames set beneath those two
-     * belong to them and are absent with them.
+     * Two controls of the three the frames draw: `DELETE` (Story 1.7) and
+     * `SUGGEST AGAIN` (Story 8.1, FR-22). `COMPLETE` would be a second
+     * completion control, which the record already owns, and stays absent.
+     * The caption line the frames set beneath `COMPLETE` belongs to it and
+     * is absent with it.
      */
     actions: {
       /** The block heading, in apparatus type like every other heading here. */
@@ -605,6 +606,19 @@ export const labels = {
        * answer to.
        */
       confirmDelete: 'CONFIRM DELETE',
+      /**
+       * The explicit, user-triggered re-proposal (Story 8.1, FR-22, AC 1, AC
+       * 2, AC 5).
+       *
+       * One word pair in the same apparatus voice as `DELETE`: the app
+       * offering a control, not asking a question. It carries no spoken
+       * wording of its own — the visible text *is* the accessible name, the
+       * same `label-content-name-mismatch` discipline `CLEAR DATE` and
+       * `CONFIRM DELETE` already follow — and it has no armed second press:
+       * disabled (via the native attribute) is its only other state, with
+       * nothing to confirm once pressed.
+       */
+      suggestAgain: 'SUGGEST AGAIN',
     },
   },
 

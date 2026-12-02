@@ -5,6 +5,7 @@ import {
   capture,
   expectNoHorizontalScroll,
   fixtureTask,
+  localDaysAgo,
   seed,
   taskDocument,
 } from './helpers';
@@ -106,7 +107,7 @@ test.describe('All tasks and Untagged (AC 4)', () => {
           id: 'completed',
           text: 'Completed recently',
           tags: ['work'],
-          completedAt: '2026-11-01',
+          completedAt: localDaysAgo(1),
         }),
       ]),
     );

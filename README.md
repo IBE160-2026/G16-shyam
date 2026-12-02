@@ -97,13 +97,14 @@ third-party scripts are part of v1.
 
 ### Provider and timeout (provisional)
 
-The Model Engine is planned to call Claude Haiku 5.5, confirmed only after a latency spike (OQ-1, an
-open research question on provider latency) is run — this has not happened yet, so the provider
-named here is a plan, not a measured result. If that spike finds the latency unacceptable, OpenAI's
+The Model Engine calls Claude Haiku 4.5. Architecture planning named Claude Haiku 5.5 instead, but
+that model does not exist as a callable model — Story 6.3 discovered this during implementation and
+substituted Haiku 4.5, which every real call has used since; this is the confirmed provider, not a
+plan pending a spike. If a future measurement finds Haiku 4.5's latency unacceptable, OpenAI's
 cheapest nano-tier model is the documented fallback behind the same interface. The Model Engine also
 has a hard timeout, after which the Rule Engine serves the Suggestion instead; its value is
 provisionally 10 seconds, and that number is explicitly unverified, not measured or confirmed,
-pending the same latency spike.
+pending a latency spike against Haiku 4.5 (OQ-1).
 
 ### Accessibility
 

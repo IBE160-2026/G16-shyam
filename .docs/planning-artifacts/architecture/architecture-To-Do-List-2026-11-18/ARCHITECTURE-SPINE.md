@@ -382,6 +382,12 @@ independently from the other direction.
   one per explicit "Suggest again". No batching, no response caching, no spend-cap machinery — at
   this volume all three are complexity bought for nothing. The shape lives in one named constant that
   the adapter and the harness both read, so AD-12's parity is structural.
+- **Substitution, discovered in Story 6.3:** Claude Haiku 5.5, named above and in PRD §4.2/OQ-1, does
+  not exist as a callable model. The real, available Haiku-tier model is `claude-haiku-4-5`, which has
+  no `effort` or `thinking` request parameter at all — sending either is a 400. "Lowest effort,
+  thinking disabled" is therefore satisfied structurally, by the model-tier choice itself, not by a
+  request field. Every Model Engine call has used `claude-haiku-4-5` since Story 6.3; this is the
+  confirmed provider, not a pending one.
 
 ### AD-15 — A Suggestion is applied only by review, one part at a time
 
@@ -699,7 +705,8 @@ is not yet settled.
   21): the build needs a number, 6 s is what a passing measurement would license, and nothing has been
   measured — so the miss branch's figure stands in, marked unverified at the constant itself. No test
   asserts the value is measured, and no README or story passage may call it verified.
-- **The Model Engine provider.** Claude Haiku 5.5 planned, an OpenAI nano-tier model the fallback,
+- **The Model Engine provider — resolved.** Claude Haiku 4.5, not the planned-but-nonexistent Haiku
+  5.5 (AD-14's substitution, Story 6.3); an OpenAI nano-tier model remains the documented fallback,
   both behind the `SuggestionEngine` port. AD-4's result type, AD-11's single-host envelope and
   AD-14's call shape keep the blast radius to one adapter file plus FR-18's disclosure wording.
 - **The prompt text.** Its *shape* is fixed by AD-14 and the addendum's structured-output contract;

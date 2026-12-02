@@ -211,12 +211,17 @@ than stacking on top. One correction: "may not clear that bar on its own" is the
 rules-only classifier, not the instructor's, though `research.md` attributes it there — so rules-only
 stays a legitimate v1 (§6.3) and the Model Engine is an uplift, not a necessity.
 
-**Provider.** Claude Haiku 5.5 is planned, **confirmed only after the OQ-1 latency spike**. If measured
-latency at lowest effort is unacceptable, **OpenAI's cheapest nano-tier model is the fallback** behind the
-same interface; its model name churns and must be re-checked at implementation. A switch changes no
-requirement and no NFR — only the provider *name* and the four places depending on it: §3's **Model
-Engine** and **API Key** entries, FR-18's disclosure, §8's privacy basis, §9's browser-access mechanism.
-That blast radius is why the interface is worth having.
+**Provider.** Claude Haiku 5.5 was planned here but does not exist as a callable model; Story 6.3's
+implementation discovered this and substituted the real, available Haiku-tier model, **Claude Haiku
+4.5**, which every Model Engine call has used since (confirmed, not planned — see
+`src/core/constants.ts`'s `MODEL_ENGINE_CALL_SHAPE`). The provider is therefore settled by technical
+necessity rather than by OQ-1's latency measurement; **OQ-1 now measures only Haiku 4.5's real
+latency, to set NFR-2's timeout** (§12). If a future measurement against Haiku 4.5 is unacceptable,
+**OpenAI's cheapest nano-tier model remains the documented fallback** behind the same interface; its
+model name churns and must be re-checked at implementation. A switch changes no requirement and no
+NFR — only the provider *name* and the four places depending on it: §3's **Model Engine** and **API
+Key** entries, FR-18's disclosure, §8's privacy basis, §9's browser-access mechanism. That blast
+radius is why the interface is worth having.
 
 Realizes UJ-1, UJ-3.
 
@@ -648,7 +653,8 @@ has an instrument and neither can hold a number (FR-20, §13 item 20).
 **Cost**
 
 - Spend is bounded by design: one call per capture, small inputs, lowest effort setting, opt-in gate — at
-  published Haiku 5.5 rates, **about half a cent to a cent per hundred Tasks** (`addendum.md`).
+  published Haiku 4.5 rates ($1.00/$5.00 per MTok, 10× the originally-planned Haiku 5.5's $0.10/$0.50,
+  `addendum.md` §1), **about five to ten cents per hundred Tasks** — still negligible at this volume.
 - The user supplies their own API Key, so the project incurs no API cost and the grader none at all.
 - No batching, caching or spend-cap machinery in v1 — at this volume, unjustified complexity.
 
@@ -737,10 +743,11 @@ not the lever; depth on what is specified is.
 ## 12. Open Questions
 
 1. **OQ-1 — What is the Model Engine's real latency?** Sources disagree by an order of magnitude (roughly
-   0.7–1.0 s versus 9.6–13.4 s to first token); effort settings move latency by 10–100×, and Haiku 5.5's
-   default effort is not the lowest. **Action:** time a real call with a real key — under an hour.
-   **Blocks:** NFR-2's timeout, FR-8's pending-state UX, and the provider choice (§4.2). The reason this
-   document is `draft`.
+   0.7–1.0 s versus 9.6–13.4 s to first token); effort settings move latency by 10–100×, and the
+   originally-planned Haiku 5.5's default effort was not the lowest. **Action:** time a real call with
+   a real key — under an hour. **Blocks:** NFR-2's timeout and FR-8's pending-state UX. The provider
+   choice (§4.2) is settled independently of this measurement (Haiku 4.5, by technical necessity —
+   see below). The reason this document is `draft`.
 
    **What is timed.** Wall-clock from request sent to a **parsed, schema-valid Suggestion object** — not
    time to first token. FR-10 cannot review a partial object, so first-token latency is the wrong meter,
@@ -748,34 +755,39 @@ not the lever; depth on what is specified is.
    representative task text, the first discarded as connection setup, over an ordinary consumer
    connection named alongside the result.
 
-   **Spike configuration**, fixed here so the number is reproducible rather than a property of how the
-   call happened to be written: `model: claude-haiku-5-5`, `output_config.effort: "low"`,
-   `thinking: {"type": "disabled"}` (OQ-2), structured output via `output_config.format`, a small
-   `max_tokens`, and no `temperature`, `top_p` or `top_k`.
+   **Spike configuration**, updated 2026-12-02 after Story 6.3 found `claude-haiku-5-5` does not
+   exist as a callable model: `model: claude-haiku-4-5` (AD-14's substitution), structured output via
+   `output_config.format`, a small `max_tokens`, and no `temperature`, `top_p` or `top_k`. No
+   `effort` or `thinking` field — Haiku 4.5 has neither parameter; sending either is a 400, so "lowest
+   effort, thinking disabled" is satisfied structurally by the model-tier choice (see
+   `src/core/constants.ts`). This retires OQ-2's effort/thinking comparison below, which no longer
+   applies to the real model.
 
    **Pass bar — set before the measurement so the result can falsify it: p50 ≤ 2.5 s and p95 ≤ 6 s.**
 
-   **Status 2026-11-22: still open, and deliberately so.** The spike harness exists at
-   `.docs/planning-artifacts/spikes/oq1-model-engine-latency/` and has never issued a real call, so no
-   figure in this document, in architecture, or in any story describes a measured latency. Confirmed on
-   2026-11-22: epics and stories proceed with NFR-2 at its **provisional 10 s** (NFR-2, §13 item 21) and
-   with Haiku 5.5 as the *planned*, unconfirmed provider. Nothing downstream may describe either as
-   verified, and this document stays `draft` until the measurement exists.
+   **Status 2026-12-02: the provider half is resolved; the timeout half is still open.** The spike
+   harness exists at `.docs/planning-artifacts/spikes/oq1-model-engine-latency/` and has never issued
+   a real call, so no figure in this document, in architecture, or in any story describes a measured
+   latency. The provider question is closed independently of that measurement: Story 6.3 discovered
+   `claude-haiku-5-5` is not a real model and shipped **Claude Haiku 4.5** in its place — there is no
+   other candidate to confirm, so §13 item 12 closes on that basis. Epics and stories proceed with
+   NFR-2 at its **provisional 10 s** (NFR-2, §13 item 21), and nothing downstream may describe that
+   number as measured or verified until the spike runs against Haiku 4.5.
 
-   - **Pass** → Claude Haiku 5.5 is confirmed as the Model Engine provider, §13 item 12 closes, and
-     NFR-2's timeout is set to **6 s**.
-   - **Miss** → time the OpenAI nano fallback at the same call shape and take the faster of the two;
-     NFR-2's timeout is set to **10 s**, and the Model Engine's place in §6.3's Tier 2 is re-examined
-     rather than assumed. If both miss, Claude is kept — pricing and privacy already decided it, not
-     speed (`addendum.md` §5).
+   - **Pass** → NFR-2's timeout is set to **6 s**. (The provider is Haiku 4.5 either way — §13 item
+     12 is already closed, above.)
+   - **Miss** → time the OpenAI nano fallback at the same call shape; if it beats Haiku 4.5, that
+     timing is a data point for a future provider switch (not automatic — pricing and privacy already
+     favour Claude, `addendum.md` §5), and NFR-2's timeout is set to **10 s** regardless.
 
    Either way FR-8 holds: capture is never gated on this number, so no outcome here can make the app
    unusable. What the number decides is the provider and the timeout, not whether v1 ships.
-2. **OQ-2 — Can thinking be turned off, and does it matter for latency? RESOLVED 2026-11-14.** It can, on
-   Haiku 5.5, via `thinking: {"type": "disabled"}` at effort `high` or below; `xhigh` and `max` reject the
-   combination with a 400. Adaptive thinking is **on by default** and counts against `max_tokens`, so the
-   naive call is both the slow one and the expensive one. Whether disabling it is *enough* is OQ-1's
-   measurement — the setting is part of the spike configuration above.
+2. **OQ-2 — Can thinking be turned off, and does it matter for latency? RESOLVED 2026-11-14 for the
+   planned Haiku 5.5; superseded 2026-12-02.** Haiku 5.5 does not exist as a callable model, so this
+   finding never applied to a real call. The real model, Claude Haiku 4.5, has no `effort` or
+   `thinking` parameter at all — sending either is a 400 — so "lowest effort, thinking disabled" is
+   satisfied structurally by the model-tier choice rather than by a request field (AD-14,
+   `src/core/constants.ts`). Nothing remains for OQ-1 to measure on this axis.
 3. **OQ-3 — Free credit and rate limits.** Research's figures are low-confidence aggregator values on no
    official page. **Action:** confirm in the Anthropic console before writing API Key setup instructions
    into the README.
@@ -828,7 +840,7 @@ paragraphs rather than a cell, the row points to §13.1.
 | 9  | §0, §8           | Deadline is the second week of December 2026; an older log said end of November, superseded | **Confirmed 2026-11-01** |
 | 10 | FR-7, FR-23, §6   | **English task text only** | **Confirmed 2026-11-01** |
 | 11 | §9, OQ-8          | Storage is browser-local; the API is **`localStorage` behind a synchronous port**, because Smart Lists are recomputed in memory on every render and never queried from storage | **Resolved 2026-11-18 — architecture** |
-| 12 | §4.2, OQ-1        | Haiku 5.5 planned, OpenAI the fallback behind the same interface; the spike's pass bar (p50 ≤ 2.5 s, p95 ≤ 6 s) and call shape are fixed in OQ-1, so the measurement can fail rather than merely inform | **Open — OQ-1 spike**; bar set 2026-11-14 |
+| 12 | §4.2, OQ-1        | Haiku 4.5 confirmed (Haiku 5.5 does not exist as a callable model — Story 6.3), OpenAI the fallback behind the same interface; the spike's pass bar (p50 ≤ 2.5 s, p95 ≤ 6 s) now measures only the timeout, not the provider | **Closed** (provider), 2026-12-02; **Open — OQ-1 spike** (timeout only) |
 | 13 | OQ-4               | Where the API Key lives, and `.env.example` with no backend: **two keys in two runtimes** — the app's is runtime-only in Settings, the harness's is a Node environment variable, and `.env.example` documents only the latter | **Resolved 2026-11-18 — architecture** |
 | 14 | FR-7               | **The tag set, both keyword tables, the multi-tag rule, `high`-beats-`low`, and the no-match outcome** — the builder's own choices from §2.1's four contexts, rejecting the research sketch's five categories, four priority levels and `other` catch-all | **Confirmed 2026-11-13** |
 | 15 | §6.3              | The three-tier cut order within v1 | **Confirmed 2026-11-13** |

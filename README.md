@@ -4,9 +4,8 @@ Try my To-Do-List Application here:
 
 [g16-shyam-59ar.vercel.app](https://g16-shyam-59ar.vercel.app)
 
-[view source code] [github.com/IBE160-2026/G16-shyam.git](https://github.com/IBE160-2026/G16-shyam.git)
-
 One typed sentence becomes a Task. A responsive PWA, browser-local, with a rule-based and a
+
 model-based Suggestion Engine behind one port. No backend.
 
 Course: IBE160 Programmering med KI, Høgskolen i Molde, høsten 2026. Author: Shyam Chandra K C.

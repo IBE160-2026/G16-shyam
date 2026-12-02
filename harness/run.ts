@@ -15,7 +15,7 @@
  *
  * This file is the only new place an engine is addressed by name — it
  * bypasses `app/suggestion-service.ts` deliberately, reading the Rule Engine
- * directly, and never touches the Model Engine (FR-21, Epic 7).
+ * directly.
  *
  * Story 4.4: the per-field numbers Story 4.2's first run actually produced
  * (13/13, every field) are committed below as `FLOORS` — the baseline *is*
@@ -23,19 +23,41 @@
  * `meetsFloor` compares each field's percentage against its floor after
  * printing that field's report; a breach prints an extra line and sets
  * `process.exitCode = 1`. A thrown error while reading the Fixture or
- * running the engine remains the other, unchanged, non-zero path.
+ * running the engine remains the other, unchanged, non-zero path. The
+ * Model Engine pass below is never floor-gated (Story 7.1 Boundaries) — its
+ * reports print with no `checkFloor` call, so a Model Engine disagreement
+ * never flips `process.exitCode`.
+ *
+ * Story 7.1: a second measurement pass over the same Fixture, this time
+ * against the real Model Engine adapter (`src/adapters/anthropic-engine.ts`)
+ * — the same one `src/app/suggestion-service.ts`'s `resolveModelSuggestion`
+ * calls in the app — reusing the Fixture's injected `Clock` for due-date
+ * resolution and the same probe-`Task` pattern the Rule Engine pass already
+ * uses for Smart List placement. With no `ANTHROPIC_API_KEY` in the Node
+ * environment, that pass is skipped with a plain message, never an error
+ * (FR-21).
+ *
+ * All of the above runs inside `main()`, invoked only when this file is the
+ * process entry point (the `import.meta.url`/`process.argv[1]` check at the
+ * bottom) — never merely from being imported, which is what lets
+ * `tests/unit/harness.test.ts` import this module's pure helpers directly
+ * without triggering a real network call as a side effect of that import.
  */
 
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import type { LocalDate } from '../src/core/localdate';
 import { parseDateWord } from '../src/core/date-words';
 import { proposeSuggestion } from '../src/core/rule-engine';
 import { isActiveHighPriority, isDueThisWeek } from '../src/core/selectors';
-import type { Task } from '../src/core/task';
+import type { Priority, Task } from '../src/core/task';
+import type { Tag } from '../src/core/suggestion';
 import type { Clock } from '../src/ports/clock';
+import { createAnthropicEngine } from '../src/adapters/anthropic-engine';
+import type { SuggestionEngine } from '../src/ports/suggestion-engine';
+import { labels } from '../src/ui/labels';
 
 /** One Fixture entry, Story 4.1's hand-written expectation for one sentence. */
 interface FixtureEntry {
@@ -194,53 +216,188 @@ export function checkFloor(field: string, percent: number): void {
   }
 }
 
-const today = clock.today();
-
-const tagsReport = makeReport('Tags');
-const priorityReport = makeReport('Priority');
-const dueDateReport = makeReport('Due date');
-const placementReport = makeReport('Smart List placement');
-
-for (const entry of fixture.entries) {
-  const dateMatch = parseDateWord(entry.text, today);
-  const suggestion = proposeSuggestion(entry.text, dateMatch?.span ?? null);
-
-  const actualDueDate: LocalDate | null = dateMatch?.date ?? null;
-  // The Fixture's `"none"` is Story 4.1's spelling of "no due date", matching
-  // `parseDateWord`'s own `null` return (Boundaries).
-  const expectedDueDate: LocalDate | null = entry.dueDate === 'none' ? null : entry.dueDate;
-
-  record(tagsReport, matchesTags(suggestion.tags, entry.tags), entry.text);
-  record(priorityReport, matchesPriority(suggestion.priority, entry.priority), entry.text);
-  record(dueDateReport, matchesDueDate(actualDueDate, expectedDueDate), entry.text);
-
-  // A throwaway probe built from the computed Suggestion, handed to the two
-  // selectors exactly as the Code Map specifies (`core/task.ts:61-82`).
-  const probe: Task = {
-    id: 'harness',
-    text: entry.text,
-    dueDate: actualDueDate,
-    notes: null,
-    tags: suggestion.tags,
-    priority: suggestion.priority,
-    summary: null,
-    completedAt: null,
-    suggestion: null,
-  };
-
-  const actualPlacement: string[] = [];
-  if (isDueThisWeek(probe, today)) actualPlacement.push('due-this-week');
-  if (isActiveHighPriority(probe)) actualPlacement.push('high-priority');
-
-  record(placementReport, matchesPlacement(actualPlacement, entry.placement), entry.text);
+/** One Fixture entry's due-date fact, computed once (Boundaries) and shared by both passes. */
+interface DueDateFact {
+  readonly actual: LocalDate | null;
+  readonly expected: LocalDate | null;
 }
 
-const total = fixture.entries.length;
-checkFloor('Tags', printReport(tagsReport, total));
-checkFloor('Priority', printReport(priorityReport, total));
-checkFloor('Due date', printReport(dueDateReport, total));
-checkFloor('Smart List placement', printReport(placementReport, total));
-// No hand-written expected Summary exists in the Fixture (FR-7's Summary is a
-// deterministic truncation, not a judgment call to grade) — reported apart,
-// folded into none of the four accuracy lines above (FR-20, SM-1).
-console.log('Summary: not scored against the Fixture');
+/**
+ * The Rule Engine measurement pass (Story 4.2/4.4) — unchanged behavior,
+ * extracted into a function so `main()` can run it before the Model Engine
+ * pass. Returns the per-entry due-date fact so the Model Engine pass below
+ * can reuse the same `parseDateWord` result rather than re-parsing (Story
+ * 7.1 Boundaries: due date is never Model-Engine-produced).
+ */
+function runRuleEnginePass(today: LocalDate): readonly DueDateFact[] {
+  const tagsReport = makeReport('Tags');
+  const priorityReport = makeReport('Priority');
+  const dueDateReport = makeReport('Due date');
+  const placementReport = makeReport('Smart List placement');
+  const dueDateFacts: DueDateFact[] = [];
+
+  for (const entry of fixture.entries) {
+    const dateMatch = parseDateWord(entry.text, today);
+    const suggestion = proposeSuggestion(entry.text, dateMatch?.span ?? null);
+
+    const actualDueDate: LocalDate | null = dateMatch?.date ?? null;
+    // The Fixture's `"none"` is Story 4.1's spelling of "no due date", matching
+    // `parseDateWord`'s own `null` return (Boundaries).
+    const expectedDueDate: LocalDate | null = entry.dueDate === 'none' ? null : entry.dueDate;
+    dueDateFacts.push({ actual: actualDueDate, expected: expectedDueDate });
+
+    record(tagsReport, matchesTags(suggestion.tags, entry.tags), entry.text);
+    record(priorityReport, matchesPriority(suggestion.priority, entry.priority), entry.text);
+    record(dueDateReport, matchesDueDate(actualDueDate, expectedDueDate), entry.text);
+
+    // A throwaway probe built from the computed Suggestion, handed to the two
+    // selectors exactly as the Code Map specifies (`core/task.ts:61-82`).
+    const probe: Task = {
+      id: 'harness',
+      text: entry.text,
+      dueDate: actualDueDate,
+      notes: null,
+      tags: suggestion.tags,
+      priority: suggestion.priority,
+      summary: null,
+      completedAt: null,
+      suggestion: null,
+    };
+
+    const actualPlacement: string[] = [];
+    if (isDueThisWeek(probe, today)) actualPlacement.push('due-this-week');
+    if (isActiveHighPriority(probe)) actualPlacement.push('high-priority');
+
+    record(placementReport, matchesPlacement(actualPlacement, entry.placement), entry.text);
+  }
+
+  const total = fixture.entries.length;
+  console.log('Rule Engine:');
+  checkFloor('Tags', printReport(tagsReport, total));
+  checkFloor('Priority', printReport(priorityReport, total));
+  checkFloor('Due date', printReport(dueDateReport, total));
+  checkFloor('Smart List placement', printReport(placementReport, total));
+  // No hand-written expected Summary exists in the Fixture (FR-7's Summary is
+  // a deterministic truncation, not a judgment call to grade) — reported
+  // apart, folded into none of the four accuracy lines above (FR-20, SM-1).
+  console.log('Summary: not scored against the Fixture');
+
+  return dueDateFacts;
+}
+
+/**
+ * The Model Engine measurement pass (Story 7.1, FR-21).
+ *
+ * `engine` is handed in rather than constructed here, which is the seam
+ * `tests/unit/harness.test.ts` uses to inject a stub client (via
+ * `createAnthropicEngine`'s own `clientFor` parameter) instead of a real
+ * `Anthropic` client — no network call, no real key, in CI (Boundaries).
+ *
+ * With no `apiKey`, the whole pass is skipped and a plain, non-error message
+ * prints instead (FR-21 AC2) — the house tone `labels.settings.engineStatus
+ * .noKeyConfigured` already states in the Settings panel, extended here to
+ * name what is being skipped.
+ *
+ * Tags and Priority come straight from `EngineResult.suggestion` on
+ * `ok:true`; on `ok:false` (a transient or persistent failure), both are
+ * recorded as a miss for this entry, exactly like a wrong-answer Rule Engine
+ * entry (I/O & Edge-Case Matrix) — the probe built for Smart List placement
+ * then falls back to no tags and the Rule Engine's own safe default Priority
+ * (`medium`), since there is no Suggestion to build it from. Due date is
+ * never Model-Engine-produced (`ModelSuggestionSchema` has no date field), so
+ * it is scored here from the same `dueDateFacts` the Rule Engine pass already
+ * computed, regardless of whether this entry's call succeeded.
+ */
+export async function runModelEnginePass(
+  engine: SuggestionEngine,
+  apiKey: string | undefined,
+  today: LocalDate,
+  dueDateFacts: readonly DueDateFact[],
+): Promise<void> {
+  if (!apiKey) {
+    console.log(`${labels.settings.engineStatus.noKeyConfigured} Skipping the Model Engine measurement pass.`);
+    return;
+  }
+
+  const tagsReport = makeReport('Tags');
+  const priorityReport = makeReport('Priority');
+  const dueDateReport = makeReport('Due date');
+  const placementReport = makeReport('Smart List placement');
+
+  for (const [index, entry] of fixture.entries.entries()) {
+    const dueDateFact = dueDateFacts[index];
+    if (!dueDateFact) {
+      throw new Error(`runModelEnginePass: no due-date fact supplied for entry ${index}`);
+    }
+    const { actual: actualDueDate, expected: expectedDueDate } = dueDateFact;
+
+    const result = await engine.propose(entry.text, apiKey);
+
+    let tags: readonly Tag[] = [];
+    let priority: Priority = 'medium';
+    if (result.ok) {
+      tags = result.suggestion.tags;
+      priority = result.suggestion.priority;
+      record(tagsReport, matchesTags(tags, entry.tags), entry.text);
+      record(priorityReport, matchesPriority(priority, entry.priority), entry.text);
+    } else {
+      // ok:false — a miss for both Model-Engine-sourced fields, never a thrown
+      // error (Boundaries, I/O & Edge-Case Matrix).
+      record(tagsReport, false, entry.text);
+      record(priorityReport, false, entry.text);
+    }
+
+    record(dueDateReport, matchesDueDate(actualDueDate, expectedDueDate), entry.text);
+
+    const probe: Task = {
+      id: 'harness-model',
+      text: entry.text,
+      dueDate: actualDueDate,
+      notes: null,
+      tags,
+      priority,
+      summary: null,
+      completedAt: null,
+      suggestion: null,
+    };
+
+    const actualPlacement: string[] = [];
+    if (isDueThisWeek(probe, today)) actualPlacement.push('due-this-week');
+    if (isActiveHighPriority(probe)) actualPlacement.push('high-priority');
+
+    record(placementReport, matchesPlacement(actualPlacement, entry.placement), entry.text);
+  }
+
+  const total = fixture.entries.length;
+  console.log('Model Engine:');
+  printReport(tagsReport, total);
+  printReport(priorityReport, total);
+  printReport(dueDateReport, total);
+  printReport(placementReport, total);
+  // Symmetric with the Rule Engine pass above — this pass is never floor-gated
+  // (Story 7.1 Boundaries), so there is no accuracy fraction to fold in here.
+  console.log('Summary: not scored against the Fixture');
+}
+
+/**
+ * The process entry point — both measurement passes, in order (Story 7.1).
+ * Exported not because any test calls `main()` itself (the happy-path tests
+ * call `runModelEnginePass` directly), but so the entry-point guard below can
+ * call it after the `import.meta.url`/`process.argv[1]` check, while the
+ * no-key and real-CLI paths stay covered by the existing
+ * `execSync`/`execFileSync` spawn in `tests/unit/harness.test.ts`.
+ */
+export async function main(): Promise<void> {
+  const today = clock.today();
+  const dueDateFacts = runRuleEnginePass(today);
+  console.log('');
+  await runModelEnginePass(createAnthropicEngine(), process.env.ANTHROPIC_API_KEY, today, dueDateFacts);
+}
+
+// Runs only when this file is the process entry point — never merely from
+// being imported (Boundaries) — so `tests/unit/harness.test.ts`'s static
+// import of this module's pure helpers never triggers a real Model Engine
+// call as a side effect of that import.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await main();
+}

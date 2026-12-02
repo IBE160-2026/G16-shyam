@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   useEditSuggestionControl,
-  useEditTaskField,
   useLastReview,
   usePunchAllSuggestionControls,
   usePunchSuggestionControl,
@@ -192,7 +191,6 @@ export function CoursePanel({ taskId, suggestion }: CoursePanelProps) {
   const punchControl = usePunchSuggestionControl();
   const editControl = useEditSuggestionControl();
   const strikeControl = useStrikeSuggestionControl();
-  const editTaskField = useEditTaskField();
   const lastReview = useLastReview();
   const undoLastReview = useUndoLastReview();
   const punchAllControls = usePunchAllSuggestionControls();
@@ -465,17 +463,19 @@ export function CoursePanel({ taskId, suggestion }: CoursePanelProps) {
                       aria-label={`${labels.coursePanel.actions.apply} ${name}`}
                       onClick={() => {
                         if (editing.key === null) return;
+                        // A blank/whitespace-only Summary draft is still shown
+                        // on the panel's own control as the empty string (so
+                        // it keeps showing a value at all), but the Task
+                        // field itself normalizes a blank the same way every
+                        // other free-text field in this codebase does —
+                        // `TaskDetail.tsx`'s `commitSummary` writes `null`,
+                        // never `''` (AD-9). `store.tsx`'s own
+                        // `suggestion/control-edited` case does that
+                        // normalization now, in the same dispatch that sets
+                        // the Undo slot — a second dispatch here would clear
+                        // that slot before it ever rendered (Story 2.4
+                        // regression, fixed 2026-12-02).
                         editControl(taskId, toEditAction(editing.key, editing.draft));
-                        // A blank/whitespace-only Summary draft is still
-                        // written to the panel's own control as the empty
-                        // string above (so it keeps showing a value at all),
-                        // but the Task field itself normalizes a blank the
-                        // same way every other free-text field in this
-                        // codebase does — `TaskDetail.tsx`'s `commitSummary`
-                        // writes `null`, never `''` (AD-9).
-                        if (editing.key === 'summary' && (editing.draft as string).trim() === '') {
-                          editTaskField(taskId, { summary: null });
-                        }
                         setEditing({ key: null });
                       }}
                       className={ACTION_BUTTON}

@@ -998,6 +998,37 @@ describe('punch, edit-and-apply and strike one control (Story 2.3)', () => {
     expect(task?.suggestion?.tags).toEqual({ value: ['school'], state: 'open' });
   });
 
+  it('editing Summary to blank normalizes the field to null and still arms Undo (regression, 2026-12-02)', () => {
+    // A blank/whitespace-only Summary draft used to need a second dispatch
+    // (`task/field-edited`) to normalize the Task's field to `null`, which
+    // cleared `lastReview` right after this case had just set it — every
+    // other action but `suggestion/control-undo` clears the slot at the top
+    // of `reduce`. The normalization now happens inside this one dispatch.
+    const next = reduce(both, {
+      type: 'suggestion/control-edited',
+      id: 'id-1',
+      control: 'summary',
+      value: '   ',
+    });
+    const task = next.tasks[0];
+    // The Task field is normalized to `null`, not the literal whitespace.
+    expect(task?.summary).toBeNull();
+    // The control still shows exactly what was typed, so the panel does not
+    // lie about what the user entered.
+    expect(task?.suggestion?.summary).toEqual({ value: '   ', state: 'punched' });
+    // The one-step Undo offer survives this single dispatch.
+    expect(next.lastReview).toEqual({
+      taskId: 'id-1',
+      snapshots: [{ control: 'summary', priorFieldValue: null, priorControlValue: 'Submit assignment' }],
+    });
+    // Undo puts back the pre-edit Task field and control exactly.
+    const undone = reduce(next, { type: 'suggestion/control-undo' });
+    const revertedTask = undone.tasks[0];
+    expect(revertedTask?.summary).toBeNull();
+    expect(revertedTask?.suggestion?.summary).toEqual({ value: 'Submit assignment', state: 'open' });
+    expect(undone.lastReview).toBeNull();
+  });
+
   it('strike leaves the field exactly as it was (AC 3)', () => {
     const next = reduce(both, { type: 'suggestion/control-struck', id: 'id-1', control: 'summary' });
     const task = next.tasks[0];

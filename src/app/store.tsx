@@ -715,8 +715,17 @@ export function reduce(state: StoreState, action: Action): StoreState {
         controlState: 'punched',
       });
       if (next === state) return next;
+      // A blank/whitespace-only Summary edit normalizes the Task's own field
+      // to `null` here, in the same reduce call that sets `lastReview` below
+      // — not as a second dispatch. A second dispatch would run through this
+      // function's own top-of-reduce clear and wipe the slot this case just
+      // set, since only `suggestion/control-undo` is exempt from it.
+      const withNormalizedSummary =
+        action.control === 'summary' && (action.value as string).trim() === ''
+          ? mergeOneTask(next, action.id, { summary: null })
+          : next;
       const snapshot = { control: action.control, priorFieldValue, priorControlValue } as SuggestionReviewSnapshot;
-      return { ...next, lastReview: { taskId: action.id, snapshots: [snapshot] } };
+      return { ...withNormalizedSummary, lastReview: { taskId: action.id, snapshots: [snapshot] } };
     }
     case 'suggestion/control-undo': {
       // No payload: there is one slot, global to the store, so there is

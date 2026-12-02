@@ -4,14 +4,15 @@ import {
   type Task,
   type TaskDocument,
 } from '../core/task';
-import { TASK_SCHEMA_VERSION } from '../core/constants';
-import type {
-  ApiKeyStorage,
-  SettingsStorage,
-  StorageFailure,
-  StorageRead,
-  StorageWrite,
-  TaskStorage,
+import { DEFAULT_RETENTION_DAYS, TASK_SCHEMA_VERSION } from '../core/constants';
+import {
+  isValidRetentionDays,
+  type ApiKeyStorage,
+  type SettingsStorage,
+  type StorageFailure,
+  type StorageRead,
+  type StorageWrite,
+  type TaskStorage,
 } from '../ports/storage';
 
 /**
@@ -360,18 +361,55 @@ export function createApiKeyStorage(backing: WebStorage | null): ApiKeyStorage {
 /** The shape stored under `SETTINGS_KEY`. */
 interface SettingsDocument {
   cloudSuggestions: boolean;
+  /**
+   * How many days a completed Task stays in the ordinary lists before it is
+   * archived (Story 8.2, FR-16, AD-7). Always a finite, positive integer on
+   * this normalised shape — `read()` below resolves a *stored* document's
+   * absent or invalid `retentionDays` to `DEFAULT_RETENTION_DAYS` before
+   * returning it, so every other reader of `SettingsDocument` sees a
+   * complete value.
+   */
+  retentionDays: number;
 }
 
-/** The safe default: off, and the only reading of an absent or broken document. */
-const DEFAULT_SETTINGS: SettingsDocument = { cloudSuggestions: false };
+/**
+ * The safe default: Cloud Suggestions off, and the retention window at
+ * `DEFAULT_RETENTION_DAYS` — the only reading of an absent or broken
+ * document, and the one named defaults factory this adapter falls back to
+ * for both fields (AD-6, Story 8.2 AC 3).
+ */
+const DEFAULT_SETTINGS: SettingsDocument = {
+  cloudSuggestions: false,
+  retentionDays: DEFAULT_RETENTION_DAYS,
+};
 
-/** Whether `value` is a well-formed `SettingsDocument` — nothing more, nothing less. */
-function isSettingsDocument(value: unknown): value is SettingsDocument {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    typeof (value as { cloudSuggestions?: unknown }).cloudSuggestions === 'boolean'
-  );
+/**
+ * The shape read back off `JSON.parse`, before `retentionDays`'s absence is
+ * resolved to the default — `retentionDays` is optional here on purpose
+ * (Story 8.2, backward compatibility): a document written by Story 6.2,
+ * before this field existed, carries only `cloudSuggestions` and must still
+ * be read as valid, with `retentionDays` falling back to the default rather
+ * than the whole document — and its `cloudSuggestions` value with it — being
+ * discarded.
+ */
+interface StoredSettingsDocument {
+  cloudSuggestions: boolean;
+  retentionDays?: number;
+}
+
+/**
+ * Whether `value` is a well-formed stored document: `cloudSuggestions` is
+ * required, `retentionDays` is either absent (a pre-Story-8.2 document) or a
+ * valid window — never present but malformed.
+ */
+function isSettingsDocument(value: unknown): value is StoredSettingsDocument {
+  if (typeof value !== 'object' || value === null) return false;
+  const { cloudSuggestions, retentionDays } = value as {
+    cloudSuggestions?: unknown;
+    retentionDays?: unknown;
+  };
+  if (typeof cloudSuggestions !== 'boolean') return false;
+  return retentionDays === undefined || isValidRetentionDays(retentionDays);
 }
 
 /**
@@ -406,7 +444,26 @@ export function createSettingsStorage(backing: WebStorage | null): SettingsStora
     } catch {
       return DEFAULT_SETTINGS;
     }
-    return isSettingsDocument(parsed) ? parsed : DEFAULT_SETTINGS;
+    if (!isSettingsDocument(parsed)) return DEFAULT_SETTINGS;
+    // `retentionDays` absent (pre-Story-8.2 document) resolves to the
+    // default here, same as any other optional field's absence (AD-6) —
+    // without discarding the `cloudSuggestions` value alongside it.
+    return {
+      cloudSuggestions: parsed.cloudSuggestions,
+      retentionDays: parsed.retentionDays ?? DEFAULT_RETENTION_DAYS,
+    };
+  }
+
+  function write(document: SettingsDocument): void {
+    if (backing === null) return;
+    try {
+      backing.setItem(SETTINGS_KEY, JSON.stringify(document));
+    } catch {
+      // Best effort, by necessity, same reasoning as `createApiKeyStorage`:
+      // there is no `StorageFailure` surface for this document, and the
+      // in-memory session already behaves the same whether the write
+      // silently failed or there was never a backing store to write to.
+    }
   }
 
   return {
@@ -415,16 +472,26 @@ export function createSettingsStorage(backing: WebStorage | null): SettingsStora
     },
 
     writeCloudSuggestions(enabled: boolean): void {
-      if (backing === null) return;
-      const document: SettingsDocument = { cloudSuggestions: enabled };
-      try {
-        backing.setItem(SETTINGS_KEY, JSON.stringify(document));
-      } catch {
-        // Best effort, by necessity, same reasoning as `createApiKeyStorage`:
-        // there is no `StorageFailure` surface for this document, and the
-        // in-memory session already behaves the same whether the write
-        // silently failed or there was never a backing store to write to.
-      }
+      // Read-merge-write (Story 8.2, Boundaries): constructing the document
+      // from only this field would silently erase a configured
+      // `retentionDays`, the exact regression this story's Boundaries call
+      // out.
+      write({ ...read(), cloudSuggestions: enabled });
+    },
+
+    readRetentionDays(): number {
+      return read().retentionDays;
+    },
+
+    writeRetentionDays(days: number): void {
+      // Reject rather than store garbage (Boundaries, AC 3): zero, negative,
+      // non-integer or `NaN` is a no-op — the stored/displayed value is left
+      // exactly as it was.
+      if (!isValidRetentionDays(days)) return;
+      // Same read-merge-write reasoning as `writeCloudSuggestions`, in the
+      // other direction: this write must never clobber a configured Cloud
+      // Suggestions flag.
+      write({ ...read(), retentionDays: days });
     },
   };
 }

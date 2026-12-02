@@ -1,4 +1,3 @@
-import { DEFAULT_RETENTION_DAYS } from '../../core/constants';
 import { formatFullDate, type LocalDate } from '../../core/localdate';
 import { isActiveHighPriority, isArchived, isDueThisWeek, isPastDue } from '../../core/selectors';
 import type { Task } from '../../core/task';
@@ -57,14 +56,19 @@ import { Capture } from './Capture';
 export interface TodayProps {
   /** Today, from the Clock port. The reference date every list is computed against (AD-2). */
   today: LocalDate;
+  /**
+   * The configured retention window, in days (Story 8.2, FR-16, AD-7) — read
+   * from `todo.settings.v1` via `src/app/use-retention-days.ts` and passed
+   * down from `main.tsx`, never imported here as the fixed constant.
+   */
+  retentionDays: number;
 }
 
-export function Today({ today }: TodayProps) {
+export function Today({ today, retentionDays }: TodayProps) {
   // What the list contains, decided by the predicate that owns the question and
   // handed the reference date and the window as arguments — `core` reads no
-  // clock and no settings (AD-1, AD-7). `DEFAULT_RETENTION_DAYS` is Tier 1's
-  // answer; Epic 3 and Epic 8 pass a configured one to the same call.
-  const listed = useTasks().filter((task) => !isArchived(task, today, DEFAULT_RETENTION_DAYS));
+  // clock and no settings (AD-1, AD-7).
+  const listed = useTasks().filter((task) => !isArchived(task, today, retentionDays));
 
   // `Capture` is rendered **once**, above the branch, and never inside either
   // arm of it. Both frames draw the field in the same place on both surfaces,
@@ -86,7 +90,8 @@ export function Today({ today }: TodayProps) {
   );
 }
 
-interface TodayWorkAreaProps extends TodayProps {
+interface TodayWorkAreaProps {
+  today: LocalDate;
   tasks: readonly Task[];
 }
 

@@ -1,5 +1,4 @@
 import { formatRoute } from '../../app/router';
-import { DEFAULT_RETENTION_DAYS } from '../../core/constants';
 import type { LocalDate } from '../../core/localdate';
 import {
   hasTag,
@@ -111,13 +110,18 @@ export interface ListsProps {
   tasks: readonly Task[];
   /** `null` for the index; a list's own id for its detail view (`src/app/router.ts`). */
   listId: string | null;
+  /**
+   * The configured retention window, in days (Story 8.2, FR-16, AD-7) —
+   * passed down from `main.tsx`, never imported here as the fixed constant.
+   */
+  retentionDays: number;
 }
 
-export function Lists({ today, tasks, listId }: ListsProps) {
+export function Lists({ today, tasks, listId, retentionDays }: ListsProps) {
   // The same non-archived filter `Today.tsx` applies, for the same reason
   // (FR-2): Archive decides what every list contains, decided once here
   // rather than inside each descriptor.
-  const listed = tasks.filter((task) => !isArchived(task, today, DEFAULT_RETENTION_DAYS));
+  const listed = tasks.filter((task) => !isArchived(task, today, retentionDays));
   const descriptors = buildDescriptors(today, listed);
   const resolved = listId === null ? null : descriptors.find((descriptor) => descriptor.id === listId) ?? null;
 

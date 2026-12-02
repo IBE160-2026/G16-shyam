@@ -116,4 +116,31 @@ export interface SettingsStorage {
   /** `false` on first run and on any unreadable/absent document. */
   readCloudSuggestions(): boolean;
   writeCloudSuggestions(enabled: boolean): void;
+  /**
+   * How many days a completed Task stays in the ordinary lists before it is
+   * archived (Story 8.2, FR-16, AD-7). `DEFAULT_RETENTION_DAYS` on first run
+   * and on any unreadable/absent document — the one named defaults factory,
+   * same reasoning as `readCloudSuggestions` above.
+   */
+  readRetentionDays(): number;
+  /**
+   * Persists `days`. A non-integer or non-positive value (zero, negative,
+   * `NaN`) is rejected: nothing is written, and the store keeps its prior
+   * value — the same "reject rather than store garbage" stance
+   * `useApiKey`'s `saveKey` already takes for a blank key.
+   */
+  writeRetentionDays(days: number): void;
+}
+
+/**
+ * Whether `days` is a value `SettingsStorage.writeRetentionDays` accepts: a
+ * finite, positive integer (Story 8.2, Boundaries).
+ *
+ * The one place this rule is spelled: `src/adapters/local-storage.ts`'s
+ * `isSettingsDocument` and `src/ui/settings/Settings.tsx`'s blur handler
+ * both import it rather than restating `Number.isInteger(…) && … > 0` a
+ * second and third time.
+ */
+export function isValidRetentionDays(days: unknown): days is number {
+  return typeof days === 'number' && Number.isInteger(days) && days > 0;
 }

@@ -9,7 +9,7 @@ import {
   type Migration,
   type WebStorage,
 } from '../../src/adapters/local-storage';
-import { TASK_SCHEMA_VERSION } from '../../src/core/constants';
+import { DEFAULT_RETENTION_DAYS, TASK_SCHEMA_VERSION } from '../../src/core/constants';
 import { createTask, validateTaskDocument, type Task } from '../../src/core/task';
 
 /**
@@ -90,8 +90,11 @@ describe('createSettingsStorage (Story 6.2, AC 1, AC 5)', () => {
 
     storage.writeCloudSuggestions(true);
 
+    // The default retention window rides along: `writeCloudSuggestions` is
+    // read-merge-write (Story 8.2, Boundaries), so the document it produces
+    // carries both fields even though only one was asked for.
     expect(backing.items.get(STORAGE_KEYS.settings)).toBe(
-      JSON.stringify({ cloudSuggestions: true }),
+      JSON.stringify({ cloudSuggestions: true, retentionDays: DEFAULT_RETENTION_DAYS }),
     );
     expect(createSettingsStorage(backing).readCloudSuggestions()).toBe(true);
   });
@@ -117,10 +120,45 @@ describe('createSettingsStorage (Story 6.2, AC 1, AC 5)', () => {
   });
 
   it('defaults to false for JSON that does not parse to the expected shape', () => {
-    for (const raw of ['"just a string"', '{}', '{"cloudSuggestions":"yes"}', '{"cloudSuggestions":1}']) {
+    for (const raw of [
+      '"just a string"',
+      '{}',
+      '{"cloudSuggestions":"yes"}',
+      '{"cloudSuggestions":1}',
+      // `cloudSuggestions` well-formed, but a *present* `retentionDays` that
+      // is not a valid window — invalid, not merely defaulted (Story 8.2).
+      // A plain absence of `retentionDays` is covered separately below,
+      // where it must NOT invalidate the document (backward compatibility).
+      '{"cloudSuggestions":true,"retentionDays":"7"}',
+      '{"cloudSuggestions":true,"retentionDays":0}',
+    ]) {
       const backing = fakeStorage({ [STORAGE_KEYS.settings]: raw });
       expect(createSettingsStorage(backing).readCloudSuggestions(), raw).toBe(false);
     }
+  });
+
+  it('reads a pre-Story-8.2 document — cloudSuggestions only, no retentionDays field at all — as valid (backward compatibility)', () => {
+    // Exactly what Story 6.2 shipped, and what a real user's storage already
+    // holds. `retentionDays`'s absence must fall back to the default without
+    // invalidating the whole document and silently resetting this flag.
+    const backing = fakeStorage({ [STORAGE_KEYS.settings]: '{"cloudSuggestions":true}' });
+    const storage = createSettingsStorage(backing);
+    expect(storage.readCloudSuggestions()).toBe(true);
+    expect(storage.readRetentionDays()).toBe(DEFAULT_RETENTION_DAYS);
+  });
+
+  it('a read-merge-write after reading a pre-Story-8.2 document preserves cloudSuggestions', () => {
+    const backing = fakeStorage({ [STORAGE_KEYS.settings]: '{"cloudSuggestions":true}' });
+    const storage = createSettingsStorage(backing);
+
+    // Any write through this story's new path must not make the old
+    // document's flag permanently disappear.
+    storage.writeRetentionDays(7);
+
+    expect(backing.items.get(STORAGE_KEYS.settings)).toBe(
+      JSON.stringify({ cloudSuggestions: true, retentionDays: 7 }),
+    );
+    expect(createSettingsStorage(backing).readCloudSuggestions()).toBe(true);
   });
 
   it('treats a null backing store as an in-memory no-op session (AC 5)', () => {
@@ -155,6 +193,107 @@ describe('createSettingsStorage (Story 6.2, AC 1, AC 5)', () => {
     storage.writeCloudSuggestions(true);
 
     expect([...backing.items.keys()]).toEqual([STORAGE_KEYS.settings]);
+  });
+});
+
+/**
+ * The retention window (Story 8.2, AC 1, AC 3, AC 5) — on the same document
+ * and the same adapter as Cloud Suggestions above, which is exactly what
+ * the read-merge-write regression tests below are checking.
+ */
+describe('createSettingsStorage: retentionDays (Story 8.2)', () => {
+  it('reads as DEFAULT_RETENTION_DAYS when nothing is stored (AC 3)', () => {
+    const storage = createSettingsStorage(fakeStorage());
+    expect(storage.readRetentionDays()).toBe(DEFAULT_RETENTION_DAYS);
+    expect(DEFAULT_RETENTION_DAYS).toBe(30);
+  });
+
+  it('round-trips a changed window, surviving a fresh adapter (reload) (AC 1)', () => {
+    const backing = fakeStorage();
+    const storage = createSettingsStorage(backing);
+
+    storage.writeRetentionDays(7);
+
+    expect(backing.items.get(STORAGE_KEYS.settings)).toBe(
+      JSON.stringify({ cloudSuggestions: false, retentionDays: 7 }),
+    );
+    expect(createSettingsStorage(backing).readRetentionDays()).toBe(7);
+  });
+
+  it('reads as DEFAULT_RETENTION_DAYS for an unreadable or malformed document', () => {
+    for (const raw of [
+      '{"cloudSuggestions":false,"retentionDays":',
+      '"just a string"',
+      '{"cloudSuggestions":false}',
+      '{"cloudSuggestions":false,"retentionDays":"7"}',
+      '{"cloudSuggestions":false,"retentionDays":0}',
+      '{"cloudSuggestions":false,"retentionDays":-7}',
+      '{"cloudSuggestions":false,"retentionDays":1.5}',
+      '{"cloudSuggestions":false,"retentionDays":null}',
+    ]) {
+      const backing = fakeStorage({ [STORAGE_KEYS.settings]: raw });
+      expect(createSettingsStorage(backing).readRetentionDays(), raw).toBe(DEFAULT_RETENTION_DAYS);
+    }
+  });
+
+  it('rejects zero, negative, non-integer and NaN, leaving the stored value unchanged (Boundaries)', () => {
+    const backing = fakeStorage();
+    const storage = createSettingsStorage(backing);
+    storage.writeRetentionDays(14);
+
+    for (const invalid of [0, -1, -30, 1.5, NaN, Infinity, -Infinity]) {
+      storage.writeRetentionDays(invalid);
+      expect(storage.readRetentionDays(), String(invalid)).toBe(14);
+    }
+  });
+
+  it('treats a null backing store as an in-memory no-op session (AC 5)', () => {
+    const storage = createSettingsStorage(null);
+    expect(storage.readRetentionDays()).toBe(DEFAULT_RETENTION_DAYS);
+    expect(() => storage.writeRetentionDays(7)).not.toThrow();
+    expect(storage.readRetentionDays()).toBe(DEFAULT_RETENTION_DAYS);
+  });
+
+  it('never throws, whatever the backing store does', () => {
+    const storage = createSettingsStorage({
+      getItem() {
+        throw new Error('no');
+      },
+      setItem() {
+        throw new Error('no');
+      },
+      removeItem() {
+        throw new Error('no');
+      },
+    });
+    expect(() => storage.readRetentionDays()).not.toThrow();
+    expect(() => storage.writeRetentionDays(7)).not.toThrow();
+    expect(storage.readRetentionDays()).toBe(DEFAULT_RETENTION_DAYS);
+  });
+
+  it('read-merge-write: changing retentionDays never resets cloudSuggestions (Boundaries)', () => {
+    const backing = fakeStorage();
+    const storage = createSettingsStorage(backing);
+
+    storage.writeCloudSuggestions(true);
+    storage.writeRetentionDays(7);
+
+    const fresh = createSettingsStorage(backing);
+    expect(fresh.readCloudSuggestions()).toBe(true);
+    expect(fresh.readRetentionDays()).toBe(7);
+  });
+
+  it('read-merge-write: toggling cloudSuggestions never resets a configured retentionDays (Boundaries, AC 5)', () => {
+    const backing = fakeStorage();
+    const storage = createSettingsStorage(backing);
+
+    storage.writeRetentionDays(7);
+    storage.writeCloudSuggestions(true);
+    storage.writeCloudSuggestions(false);
+
+    const fresh = createSettingsStorage(backing);
+    expect(fresh.readRetentionDays()).toBe(7);
+    expect(fresh.readCloudSuggestions()).toBe(false);
   });
 });
 

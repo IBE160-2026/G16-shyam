@@ -16,6 +16,7 @@ import { useToday } from './app/use-today';
 import { useInstallPrompt, type InstallPrompt } from './app/use-install-prompt';
 import { useApiKey, type UseApiKey } from './app/use-api-key';
 import { useCloudSuggestions, type UseCloudSuggestions } from './app/use-cloud-suggestions';
+import { useRetentionDays, type UseRetentionDays } from './app/use-retention-days';
 import type { LocalDate } from './core/localdate';
 import type { Task } from './core/task';
 import { Shell } from './ui/shell/Shell';
@@ -113,6 +114,9 @@ function App() {
   const apiKey = useApiKey(apiKeyStorage);
   // Same shape again, over the fourth document (src/app/use-cloud-suggestions.ts).
   const cloudSuggestions = useCloudSuggestions(settingsStorage);
+  // Same shape, over the same document's other field (Story 8.2,
+  // src/app/use-retention-days.ts).
+  const retentionDays = useRetentionDays(settingsStorage);
 
   return (
     <StoreProvider
@@ -129,6 +133,7 @@ function App() {
         install={install}
         apiKey={apiKey}
         cloudSuggestions={cloudSuggestions}
+        retentionDays={retentionDays}
       />
     </StoreProvider>
   );
@@ -165,12 +170,14 @@ function RoutedSurface({
   install,
   apiKey,
   cloudSuggestions,
+  retentionDays,
 }: {
   route: Route;
   today: LocalDate;
   install: InstallPrompt;
   apiKey: UseApiKey;
   cloudSuggestions: UseCloudSuggestions;
+  retentionDays: UseRetentionDays;
 }) {
   const tasks = useTasks();
   // Read here, alongside `tasks`, rather than in `App()` (Story 6.5): both
@@ -192,7 +199,7 @@ function RoutedSurface({
     <Shell today={today} route={effectiveRoute}>
       {effectiveRoute.kind === 'today' && (
         <ErrorBoundary key="today">
-          <Today today={today} />
+          <Today today={today} retentionDays={retentionDays.days} />
         </ErrorBoundary>
       )}
       {effectiveRoute.kind === 'settings' && (
@@ -206,12 +213,14 @@ function RoutedSurface({
             hasCloudSuggestions={cloudSuggestions.enabled}
             onToggleCloudSuggestions={cloudSuggestions.toggle}
             modelEngineFailure={modelEngineFailure}
+            retentionDays={retentionDays.days}
+            onChangeRetentionDays={retentionDays.setDays}
           />
         </ErrorBoundary>
       )}
       {effectiveRoute.kind === 'lists' && (
         <ErrorBoundary key="lists">
-          <Lists today={today} tasks={tasks} listId={null} />
+          <Lists today={today} tasks={tasks} listId={null} retentionDays={retentionDays.days} />
         </ErrorBoundary>
       )}
       {effectiveRoute.kind === 'list' && (
@@ -219,12 +228,17 @@ function RoutedSurface({
         // unlike `task`'s `findRoutedTask` fallback above — `Lists.tsx`
         // resolves that itself and renders its own index (Boundaries).
         <ErrorBoundary key={`list/${effectiveRoute.id}`}>
-          <Lists today={today} tasks={tasks} listId={effectiveRoute.id} />
+          <Lists
+            today={today}
+            tasks={tasks}
+            listId={effectiveRoute.id}
+            retentionDays={retentionDays.days}
+          />
         </ErrorBoundary>
       )}
       {effectiveRoute.kind === 'archive' && (
         <ErrorBoundary key="archive">
-          <Archive today={today} tasks={tasks} />
+          <Archive today={today} tasks={tasks} retentionDays={retentionDays.days} />
         </ErrorBoundary>
       )}
       {effectiveRoute.kind === 'task' && task !== null && (

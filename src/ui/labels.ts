@@ -364,6 +364,11 @@ export const labels = {
     headings: {
       engine: 'ENGINE',
       storage: 'STORAGE',
+      // Not "ARCHIVE": that word already names the Archive route/surface
+      // elsewhere in the app, and reusing it here for a Settings control
+      // would read as a link to that destination rather than a label for
+      // this window (Story 8.2).
+      retention: 'RETENTION',
     },
     engineStatus: {
       /** Stated plainly, never as a warning (AC 1). Shown only while no key is stored. */
@@ -439,6 +444,18 @@ export const labels = {
        * Anthropic a second time, which is what AC 7 requires.
        */
       disclosure: `Turning this on sends your task text to the ${PROVIDER_NAME} API, using the API Key you entered above. The Rule Engine remains the fallback whenever a Suggestion does not arrive.`,
+    },
+    /**
+     * The retention window control (Story 8.2, AD-7) — the one numeric
+     * input this surface carries, committed on blur like the key field's
+     * commit-on-submit (Design Notes).
+     */
+    retention: {
+      /** The field's accessible name. */
+      fieldLabel: 'Keep completed Tasks for this many days',
+      /** The fact that follows the control, naming what it controls. */
+      description:
+        'A completed Task moves to Archive after it has been completed for this many days.',
     },
     /**
      * One sentence per `StorageFailure` member (AC 4, AD-6), via

@@ -12,6 +12,7 @@ import {
   type StoreState,
 } from '../../src/app/store';
 import { STORAGE_KEYS } from '../../src/adapters/local-storage';
+import { DEFAULT_RETENTION_DAYS } from '../../src/core/constants';
 import { createTask, type Task } from '../../src/core/task';
 import type { EngineResult, Suggestion, TaskSuggestion } from '../../src/core/suggestion';
 import type { Ids } from '../../src/ports/id';
@@ -111,11 +112,19 @@ function fakeApiKeyStorage(key: string | null): ApiKeyStorage {
   };
 }
 
-/** A fake `SettingsStorage` that answers with whatever `enabled` is set to. */
+/**
+ * A fake `SettingsStorage` that answers with whatever `enabled` is set to.
+ * `retentionDays` defaults to `DEFAULT_RETENTION_DAYS` — nothing in this
+ * file's tests exercises the retention window itself (Story 8.2's own unit
+ * coverage lives in `local-storage.test.ts`), but the fake has to satisfy
+ * the port's full shape.
+ */
 function fakeSettingsStorage(enabled: boolean): SettingsStorage {
   return {
     readCloudSuggestions: () => enabled,
     writeCloudSuggestions: () => undefined,
+    readRetentionDays: () => DEFAULT_RETENTION_DAYS,
+    writeRetentionDays: () => undefined,
   };
 }
 

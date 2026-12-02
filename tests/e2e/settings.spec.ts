@@ -251,6 +251,119 @@ test.describe('settings: Cloud Suggestions', () => {
 });
 
 /**
+ * The retention window control (Story 8.2, FR-16, AD-7) — the one numeric
+ * input `Settings.tsx` carries, present with no key stored (unlike the
+ * Cloud Suggestions toggle, this is not gated on `hasApiKey`) and committed
+ * on blur, like the key field's commit-on-submit.
+ *
+ * `todo.settings.v1`'s own persistence is covered directly in
+ * `tests/unit/local-storage.test.ts`; this spec drives the matrix through
+ * the real control, and `tests/e2e/archive.spec.ts` proves the cross-surface
+ * consequence of a changed window.
+ */
+test.describe('settings: the retention window', () => {
+  const FIELD = '[data-field="retention-days"]';
+
+  function retentionField(page: Page) {
+    return page.getByLabel(labels.settings.retention.fieldLabel);
+  }
+
+  test('renders with the shipped default of 30 days, with no key required (AC 3)', async ({
+    page,
+  }) => {
+    await openSettings(page);
+    await expect(page.getByText(labels.settings.engineStatus.noKeyConfigured)).toBeVisible();
+    const field = retentionField(page);
+    await expect(field).toBeVisible();
+    await expect(field).toHaveAttribute('type', 'number');
+    await expect(field).toHaveValue('30');
+  });
+
+  test('changing it to a valid value persists across reload (AC 1)', async ({ page }) => {
+    await openSettings(page);
+    const field = retentionField(page);
+    await field.fill('7');
+    await field.blur();
+    await expect(field).toHaveValue('7');
+
+    await page.reload();
+    await expect(retentionField(page)).toHaveValue('7');
+  });
+
+  test('rejects zero: the field reverts to the last valid value (Boundaries)', async ({ page }) => {
+    await openSettings(page);
+    const field = retentionField(page);
+    await field.fill('0');
+    await field.blur();
+    await expect(field).toHaveValue('30');
+
+    await page.reload();
+    await expect(retentionField(page)).toHaveValue('30');
+  });
+
+  test('rejects a negative value: the field reverts to the last valid value (Boundaries)', async ({
+    page,
+  }) => {
+    await openSettings(page);
+    const field = retentionField(page);
+    await field.fill('-5');
+    await field.blur();
+    await expect(field).toHaveValue('30');
+  });
+
+  test('rejects an emptied field: the field reverts to the last valid value (Boundaries)', async ({
+    page,
+  }) => {
+    await openSettings(page);
+    const field = retentionField(page);
+    // A `type="number"` input refuses non-digit characters at the keyboard
+    // (Chromium will not even let `.fill()` type letters into one), so the
+    // one way a person actually produces a non-numeric value here is
+    // deleting everything — and an empty string is exactly as invalid as
+    // "0" or a negative number (Boundaries' matrix: "non-numeric text").
+    await field.fill('');
+    await field.blur();
+    await expect(field).toHaveValue('30');
+
+    await page.reload();
+    await expect(retentionField(page)).toHaveValue('30');
+  });
+
+  test('a changed window survives unrelated settings activity (Cloud Suggestions), the read-merge-write regression', async ({
+    page,
+  }) => {
+    await openSettings(page);
+    await retentionField(page).fill('7');
+    await retentionField(page).blur();
+
+    await page.getByLabel(labels.settings.apiKey.fieldLabel).fill('sk-ant-e2e-example-not-a-real-key');
+    await page.locator('[data-action="save-api-key"]').click();
+    await page.locator('[data-action="toggle-cloud-suggestions"]').click();
+
+    await page.reload();
+    await expect(retentionField(page)).toHaveValue('7');
+    await expect(page.locator('[data-action="toggle-cloud-suggestions"]')).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+  });
+
+  test('reports no axe-core violations', async ({ page }) => {
+    await openSettings(page);
+    expect(
+      await accessibilityViolations(page),
+      'axe-core is evidence, never a conformance claim',
+    ).toEqual([]);
+    await expectNoHorizontalScroll(page);
+  });
+
+  test('the field is reachable by its own data attribute', async ({ page }) => {
+    await openSettings(page);
+    await expect(page.locator(FIELD)).toBeVisible();
+  });
+});
+
+/**
  * The Model Engine's persistent-failure status (Story 6.5, FR-11, UX-DR18).
  *
  * Driving `modelEngineFailure` into each non-`null` state needs a real

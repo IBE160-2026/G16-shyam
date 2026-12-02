@@ -1,6 +1,6 @@
 # Åpne punkter
 
-- [ ] 2026-12-02 [story-8-2-implementasjon](943-2026-12-02-11-51-19-story-8-2-implementasjon.md) — `sprint-status.yaml` har fortsatt `8-2-choose-how-long-completed-tasks-stay: backlog` etter at Story 8.2 ble implementert; ikke oppdatert til `done`
+- [x] 2026-12-02 [story-8-2-implementasjon](943-2026-12-02-11-51-19-story-8-2-implementasjon.md) — `sprint-status.yaml` har fortsatt `8-2-choose-how-long-completed-tasks-stay: backlog` etter at Story 8.2 ble implementert; ikke oppdatert til `done` (løst 2026-12-02 — oppdatert til `done` ved avslutning av bmad-build-auto-kjøringen)
 
 - [ ] 2026-12-01 [story-5-3-readme-architecture-section](953-2026-12-01-18-23-00-story-5-3-readme-architecture-section.md) — overskriften "Two engines, one interface" forekommer verbatim i både "AI decision" og den nye "Architecture"-seksjonen i README.md; tolket som innenfor specens egen pre-besvarte AC 3-lesning (duplikat seksjon, ikke duplikat overskrift), men ført for synlighet
 - [ ] 2026-12-01 [epic-3-story-3-1-og-3-2](961-2026-12-01-12-09-37-epic-3-story-3-1-og-3-2.md) — begge spec-filers `followup_review_recommended: true` (Story 3.1 og 3.2); et ekstra reviewpass ville gi mer trygghet rundt de nye aria-label/sentenceId/aria-current-rettingene, ikke blokkerende

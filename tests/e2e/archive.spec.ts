@@ -178,6 +178,51 @@ test.describe('the accessibility floor on Archive', () => {
   });
 });
 
+test.describe('a configured retention window re-partitions every surface (Story 8.2)', () => {
+  test('narrowing the window from Settings archives a Task that was inside the default one, with no reload', async ({
+    page,
+  }) => {
+    await page.clock.install({ time: MONDAY });
+    // Completed 6 days before the reference date: inside the default 30-day
+    // window, and still inside a 7-day one, but outside a 5-day one.
+    await seed(page, completedDocument([RECENT_COMPLETION, null]));
+    await page.goto('/');
+
+    // Under the default window: both Tasks are listed on Today, and Archive
+    // is empty.
+    await expect(page.locator('[data-today="count"]')).toHaveText(`2 ${labels.today.onFile}`);
+    await page.goto('/#/archive');
+    await expect(page.locator('[data-slot="archive"] [data-record]')).toHaveCount(0);
+
+    // Narrow the window to 5 days from Settings — the real control, not
+    // seeded storage, so this also proves the control itself drives the
+    // re-partition.
+    await page.locator('a[href="#/settings"]:visible').click();
+    const field = page.getByLabel(labels.settings.retention.fieldLabel);
+    await field.fill('5');
+    await field.blur();
+
+    // Today, with no reload: the completed Task is now archived and gone
+    // from the count; the never-completed one is unaffected (AC 2 — no
+    // write to any Task, re-evaluated fresh on render).
+    await page.locator('a[href="#/today"]:visible').click();
+    await expect(page.locator('[data-today="count"]')).toHaveText(`1 ${labels.today.onFile}`);
+
+    await page.goto('/#/lists');
+    await expect(page.locator('[data-list-row="all"] [data-slot="band-count"]')).toHaveText('1');
+
+    await page.goto('/#/archive');
+    await expect(page.locator('[data-slot="archive"] [data-record]')).toHaveCount(1);
+
+    // Widening it back past 6 days un-archives it again, with still no reload.
+    await page.locator('a[href="#/settings"]:visible').click();
+    await page.getByLabel(labels.settings.retention.fieldLabel).fill('30');
+    await page.getByLabel(labels.settings.retention.fieldLabel).blur();
+    await page.goto('/#/archive');
+    await expect(page.locator('[data-slot="archive"] [data-record]')).toHaveCount(0);
+  });
+});
+
 test.describe('the Archive destination (AC 3)', () => {
   test('is reachable from the chrome and keeps the current destination marked', async ({
     page,

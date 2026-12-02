@@ -5,6 +5,7 @@ import {
   toTaskSuggestion,
 } from '../../src/app/suggestion-service';
 import type { ApiKeyStorage, SettingsStorage } from '../../src/ports/storage';
+import { DEFAULT_RETENTION_DAYS } from '../../src/core/constants';
 import type { SuggestionEngine } from '../../src/ports/suggestion-engine';
 import type { EngineResult, Suggestion, TaskSuggestion } from '../../src/core/suggestion';
 
@@ -17,11 +18,18 @@ function fakeApiKeyStorage(key: string | null): ApiKeyStorage {
   };
 }
 
-/** A fake `SettingsStorage` that answers with whatever `enabled` is set to. */
+/**
+ * A fake `SettingsStorage` that answers with whatever `enabled` is set to.
+ * `retentionDays` is not exercised by this file's tests (Story 8.2's own
+ * unit coverage lives in `local-storage.test.ts`), but the fake has to
+ * satisfy the port's full shape.
+ */
 function fakeSettingsStorage(enabled: boolean): SettingsStorage {
   return {
     readCloudSuggestions: () => enabled,
     writeCloudSuggestions: () => undefined,
+    readRetentionDays: () => DEFAULT_RETENTION_DAYS,
+    writeRetentionDays: () => undefined,
   };
 }
 

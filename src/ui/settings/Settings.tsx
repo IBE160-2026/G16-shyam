@@ -1,7 +1,7 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useReadFailure, useWriteFailure } from '../../app/store';
 import type { PersistentFailureReason } from '../../core/suggestion';
-import type { StorageFailure } from '../../ports/storage';
+import { isValidRetentionDays, type StorageFailure } from '../../ports/storage';
 import { labels } from '../labels';
 
 /**
@@ -53,6 +53,18 @@ export interface SettingsProps {
    * returns to `null`, with nothing for the user to dismiss.
    */
   modelEngineFailure: PersistentFailureReason | null;
+  /**
+   * How many days a completed Task stays in the ordinary lists before it is
+   * archived (Story 8.2, FR-16, AD-7). `DEFAULT_RETENTION_DAYS` until
+   * changed.
+   */
+  retentionDays: number;
+  /**
+   * Persists a new window. A non-integer or non-positive value is rejected
+   * upstream (`src/app/use-retention-days.ts`) — the field reverts to the
+   * last valid value rather than keeping the rejected text on screen.
+   */
+  onChangeRetentionDays: (days: number) => void;
 }
 
 /**
@@ -121,6 +133,8 @@ export function Settings({
   hasCloudSuggestions,
   onToggleCloudSuggestions,
   modelEngineFailure,
+  retentionDays,
+  onChangeRetentionDays,
 }: SettingsProps) {
   const words = labels.settings;
   const readFailure = useReadFailure();
@@ -134,6 +148,26 @@ export function Settings({
     event.preventDefault();
     onSaveApiKey(draftKey);
     setDraftKey('');
+  };
+
+  // Committed on blur, not on every keystroke (Design Notes) — a draft
+  // string so a partial digit never writes. Synced back to `retentionDays`
+  // whenever the committed value changes elsewhere (another tab, a reload),
+  // and reverted to it on an invalid commit (matrix: "Invalid input").
+  const [draftRetention, setDraftRetention] = useState<string>(() => String(retentionDays));
+  useEffect(() => {
+    setDraftRetention(String(retentionDays));
+  }, [retentionDays]);
+
+  const handleRetentionBlur = (): void => {
+    const parsed = Number(draftRetention);
+    if (isValidRetentionDays(parsed)) {
+      onChangeRetentionDays(parsed);
+    } else {
+      // Rejected: the field shows the last valid value again, never the
+      // rejected text (Boundaries).
+      setDraftRetention(String(retentionDays));
+    }
   };
 
   return (
@@ -220,6 +254,36 @@ export function Settings({
               <p>{words.cloudSuggestions.disclosure}</p>
             </div>
           )}
+        </Section>
+
+        {/*
+          The retention window (Story 8.2, FR-16, AD-7) — a plain native
+          number input, committed on blur like the key field's commit on
+          submit, keeping the same idiom without introducing a new
+          committing pattern (Design Notes).
+
+          Deliberately **not** gated on `hasApiKey`, unlike Cloud
+          Suggestions above: the retention window is read and written
+          through `todo.settings.v1` the same way, but it has no
+          dependency on an API Key at all — nothing about it calls the
+          Model Engine or needs one configured, so there is no condition
+          under which it would make sense to hide it.
+        */}
+        <Section heading={words.headings.retention}>
+          <p>{words.retention.description}</p>
+          <div className="flex items-center gap-group-gap-min">
+            <input
+              type="number"
+              min={1}
+              step={1}
+              data-field="retention-days"
+              aria-label={words.retention.fieldLabel}
+              value={draftRetention}
+              onChange={(event) => setDraftRetention(event.target.value)}
+              onBlur={handleRetentionBlur}
+              className="h-button-height-max w-[72px] border border-ink bg-surface px-group-gap-min font-family-body font-body text-body text-ink outline-offset-2 outline-ink focus-visible:outline-2"
+            />
+          </div>
         </Section>
 
         {/*

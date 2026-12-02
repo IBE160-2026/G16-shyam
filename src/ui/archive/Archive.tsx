@@ -1,4 +1,3 @@
-import { DEFAULT_RETENTION_DAYS } from '../../core/constants';
 import type { LocalDate } from '../../core/localdate';
 import { isArchived } from '../../core/selectors';
 import type { Task } from '../../core/task';
@@ -31,10 +30,15 @@ export interface ArchiveProps {
   today: LocalDate;
   /** Every Task, from the live `useTasks()` store (AC 5) — never cached. */
   tasks: readonly Task[];
+  /**
+   * The configured retention window, in days (Story 8.2, FR-16, AD-7) —
+   * passed down from `main.tsx`, never imported here as the fixed constant.
+   */
+  retentionDays: number;
 }
 
-export function Archive({ today, tasks }: ArchiveProps) {
-  const archived = tasks.filter((task) => isArchived(task, today, DEFAULT_RETENTION_DAYS));
+export function Archive({ today, tasks, retentionDays }: ArchiveProps) {
+  const archived = tasks.filter((task) => isArchived(task, today, retentionDays));
 
   return (
     <div data-slot="archive" className="mt-group-gap-min">

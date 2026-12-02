@@ -55,6 +55,7 @@ const FULL_TASK = fixtureTask(0, {
   text: 'Submit assignment in IBE160 Friday',
   dueDate: '2026-11-20',
   notes: 'Hand in the PDF, not the .docx',
+  project: 'IBE160',
   tags: ['school', 'group'],
   priority: 'high',
   summary: 'Submit assignment in IBE160',
@@ -80,7 +81,7 @@ function fieldValue(page: Page, slot: string) {
 /**
  * A field row's control.
  *
- * Six of the seven rows carry a native control as of Story 1.5, so their value
+ * Seven of the eight rows carry a native control as of Story 1.5, so their value
  * is read with `toHaveValue` rather than `toHaveText`. `completed` is the
  * exception and stays prose — Story 1.6 owns completion.
  */
@@ -119,11 +120,12 @@ test.describe('opening a Task', () => {
     await seed(page, taskDocument([FULL_TASK]));
     await page.goto(`/#/task/${String(FULL_TASK.id)}`);
 
-    // AC 2's seven rows, in the order m6 and d5 stack them.
+    // AC 2's eight rows (Story 8.3 adds `project`), in the order m6 and d5
+    // stack the original seven, with `project` appended after `notes`.
     const rows = page.locator('[data-task-detail="fields"] [data-field]');
-    await expect(rows).toHaveCount(7);
+    await expect(rows).toHaveCount(8);
     expect(await rows.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-field'))))
-      .toEqual(['text', 'due-date', 'tags', 'priority', 'summary', 'notes', 'completed']);
+      .toEqual(['text', 'due-date', 'tags', 'priority', 'summary', 'notes', 'project', 'completed']);
 
     // Each label, from labels.ts and in the frame's wording (AD-9).
     const labelled = Object.entries(labels.taskDetail.fields);
@@ -144,6 +146,7 @@ test.describe('opening a Task', () => {
     await expect(fieldControl(page, 'priority')).toHaveValue('high');
     await expect(fieldControl(page, 'summary')).toHaveValue('Submit assignment in IBE160');
     await expect(fieldControl(page, 'notes')).toHaveValue('Hand in the PDF, not the .docx');
+    await expect(fieldControl(page, 'project')).toHaveValue('IBE160');
     // A date, never a boolean (AD-7): `completedAt` is all the domain stores
     // about completion, so the surface shows it rather than reducing it to yes.
     // Still prose, and still the only read-only row — Story 1.6 owns it.
@@ -160,11 +163,11 @@ test.describe('opening a Task', () => {
       'high',
     );
 
-    // What the frames draw and this story does not build. PROJECT is Tier 3 and
-    // the Task has no such field; CREATED needs a creation instant, which AD-2
-    // keeps out of the domain. Neither is a row waiting to be filled in.
+    // What the frames draw and this story does not build. CREATED needs a
+    // creation instant, which AD-2 keeps out of the domain — not a row
+    // waiting to be filled in. PROJECT is no longer in that category; it is
+    // asserted present above (Story 8.3).
     const text = await page.locator('[data-surface="task-detail"]').innerText();
-    expect(text).not.toContain('PROJECT');
     expect(text).not.toContain('CREATED');
     // No course table and no engine chip — every purple element on this
     // surface belongs to Epic 2, and the editable fields Story 1.5 adds are
@@ -180,9 +183,9 @@ test.describe('opening a Task', () => {
     expect(await buttons.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-action'))))
       .toEqual(['clear-due-date', 'suggest-again', 'delete-task']);
 
-    // Exactly the six editable fields, no more: `completed` stays read-only.
+    // Exactly the seven editable fields, no more: `completed` stays read-only.
     const controls = page.locator('[data-surface="task-detail"] [data-edit]');
-    await expect(controls).toHaveCount(6);
+    await expect(controls).toHaveCount(7);
     expect(await controls.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-edit'))))
       .toEqual([
         'edit-text',
@@ -191,18 +194,19 @@ test.describe('opening a Task', () => {
         'edit-priority',
         'edit-summary',
         'edit-notes',
+        'edit-project',
       ]);
     await expect(page.locator('[data-field="completed"] [data-edit]')).toHaveCount(0);
   });
 
   test('names every absence on a Task captured from one sentence', async ({ page }) => {
     // The common case, not the edge one: a Task created by this app has no
-    // notes, Tags, Summary or completion date at all. Seven rows of nothing
+    // notes, Tags, Summary or completion date at all. Eight rows of nothing
     // would read as a broken surface, so each states what is true (UX-DR21).
     await seed(page, taskDocument([BARE_TASK]));
     await page.goto(`/#/task/${String(BARE_TASK.id)}`);
 
-    await expect(page.locator('[data-task-detail="fields"] [data-field]')).toHaveCount(7);
+    await expect(page.locator('[data-task-detail="fields"] [data-field]')).toHaveCount(8);
     await expect(fieldControl(page, 'text')).toHaveValue('Pay rent');
 
     // The absence is still named — as the control's placeholder, now that the
@@ -223,6 +227,11 @@ test.describe('opening a Task', () => {
       'placeholder',
       labels.taskDetail.noNotes,
     );
+    await expect(fieldControl(page, 'project')).toHaveValue('');
+    await expect(fieldControl(page, 'project')).toHaveAttribute(
+      'placeholder',
+      labels.taskDetail.noProject,
+    );
     // A native date control carries its own empty presentation and ignores a
     // placeholder, so the absence is the empty value itself.
     await expect(fieldControl(page, 'due-date')).toHaveValue('');
@@ -233,7 +242,7 @@ test.describe('opening a Task', () => {
 
     // Every control is named for a screen reader, which is what a placeholder
     // cannot do: it disappears the moment anything is typed (AD-17).
-    for (const slot of ['text', 'due-date', 'tags', 'priority', 'summary', 'notes']) {
+    for (const slot of ['text', 'due-date', 'tags', 'priority', 'summary', 'notes', 'project']) {
       await expect(fieldControl(page, slot), slot).not.toHaveAccessibleName('');
     }
   });
@@ -248,7 +257,13 @@ test.describe('opening a Task', () => {
     await seed(
       page,
       taskDocument([
-        fixtureTask(0, { id: 'task-blank', summary: '', notes: '   ', tags: ['', ' '] }),
+        fixtureTask(0, {
+          id: 'task-blank',
+          summary: '',
+          notes: '   ',
+          project: '  ',
+          tags: ['', ' '],
+        }),
       ]),
     );
     await page.goto('/#/task/task-blank');
@@ -256,9 +271,11 @@ test.describe('opening a Task', () => {
     // The control shows the blank as empty and names the absence in its
     // placeholder, rather than presenting whitespace as a value.
     await expect(fieldControl(page, 'summary')).toHaveValue('');
-    // Notes keep the stored whitespace in the field — it is the user's text to
-    // see and fix — while the commit path turns it into `null`.
+    // Notes and Project both keep the stored whitespace in the field — it is
+    // the user's text to see and fix — while the commit path turns it into
+    // `null`.
     await expect(fieldControl(page, 'notes')).toHaveValue('   ');
+    await expect(fieldControl(page, 'project')).toHaveValue('  ');
     // Not a bare ", " separator: the blank Tags are dropped on the way in.
     await expect(fieldControl(page, 'tags')).toHaveValue('');
   });
@@ -778,9 +795,23 @@ test.describe('editing a field', () => {
     expect((await storedTask(page, 'task-full')).notes).toBe('Bring the signed cover sheet');
   });
 
+  test('writes Project the same way Notes does, free text on blur', async ({ page }) => {
+    // Project is a structural copy of Notes (Design Notes), so this is the
+    // same test, against the new field, proving the generic mechanism rather
+    // than a new one.
+    await openFull(page);
+    const project = fieldControl(page, 'project');
+
+    await project.fill('Capstone');
+    expect((await storedTask(page, 'task-full')).project).toBe('IBE160');
+
+    await project.blur();
+    expect((await storedTask(page, 'task-full')).project).toBe('Capstone');
+  });
+
   test('changes one field alone and leaves the rest of the Task intact', async ({ page }) => {
     // AC 1's core claim. The reducer merges one key into the Task as it is now,
-    // so the other seven fields are byte-identical afterwards.
+    // so the other eight fields are byte-identical afterwards.
     await openFull(page);
     const before = await storedTask(page, 'task-full');
 
@@ -831,7 +862,7 @@ test.describe('editing a field', () => {
   test('clears a nullable field to null and names the absence again', async ({ page }) => {
     await openFull(page);
 
-    for (const slot of ['notes', 'summary']) {
+    for (const slot of ['notes', 'summary', 'project']) {
       await fieldControl(page, slot).fill('');
       await fieldControl(page, slot).blur();
     }
@@ -839,9 +870,14 @@ test.describe('editing a field', () => {
     const stored = await storedTask(page, 'task-full');
     expect(stored.notes).toBeNull();
     expect(stored.summary).toBeNull();
+    expect(stored.project).toBeNull();
     await expect(fieldControl(page, 'notes')).toHaveAttribute(
       'placeholder',
       labels.taskDetail.noNotes,
+    );
+    await expect(fieldControl(page, 'project')).toHaveAttribute(
+      'placeholder',
+      labels.taskDetail.noProject,
     );
   });
 
@@ -925,8 +961,22 @@ test.describe('editing a field', () => {
     expect((await storedTask(page, 'task-full')).notes).toBe('Ask about the appendix');
   });
 
+  test('commits a pending Project edit when the surface is left by Back', async ({ page }) => {
+    // The same unmount-flush guarantee, proved against Project.
+    await seed(page, taskDocument([FULL_TASK, BARE_TASK]));
+    await page.goto('/');
+    await openFirstRecord(page);
+    await expect(page.locator('[data-surface="task-detail"]')).toBeVisible();
+
+    await fieldControl(page, 'project').fill('Capstone');
+    await page.goBack();
+    await expect(page.locator('[data-record]')).toHaveCount(2);
+
+    expect((await storedTask(page, 'task-full')).project).toBe('Capstone');
+  });
+
   test('survives a reload with every edit intact', async ({ page }) => {
-    // AC 1's last clause, across all six fields at once.
+    // AC 1's last clause, across all seven fields at once.
     //
     // The Task is **captured, not seeded**: `seed` registers an init script
     // that re-runs on every navigation, so reloading after a seed restores the
@@ -943,6 +993,8 @@ test.describe('editing a field', () => {
     await fieldControl(page, 'text').blur();
     await fieldControl(page, 'notes').fill('Two copies');
     await fieldControl(page, 'notes').blur();
+    await fieldControl(page, 'project').fill('Capstone');
+    await fieldControl(page, 'project').blur();
     await fieldControl(page, 'summary').fill('Lab report');
     await fieldControl(page, 'summary').blur();
     await fieldControl(page, 'tags').fill('lab, exam');
@@ -955,6 +1007,7 @@ test.describe('editing a field', () => {
     await expect(page.locator('[data-surface="task-detail"]')).toBeVisible();
     await expect(fieldControl(page, 'text')).toHaveValue('Submit the lab report');
     await expect(fieldControl(page, 'notes')).toHaveValue('Two copies');
+    await expect(fieldControl(page, 'project')).toHaveValue('Capstone');
     await expect(fieldControl(page, 'summary')).toHaveValue('Lab report');
     await expect(fieldControl(page, 'tags')).toHaveValue(
       `lab${labels.taskDetail.tagSeparator}exam`,
@@ -1008,6 +1061,7 @@ test.describe('editing a field', () => {
     await page.goto(`/#/task/${String(BARE_TASK.id)}`);
     await expect(fieldControl(page, 'text')).toHaveValue('Pay rent');
     await expect(fieldControl(page, 'notes')).toHaveValue('');
+    await expect(fieldControl(page, 'project')).toHaveValue('');
   });
 
   test('writes nothing while a date is typed, and once when it is left', async ({ page }) => {
@@ -1154,7 +1208,7 @@ test.describe('editing a field', () => {
   });
 
   test('holds the AD-17 pointer-target floor across the whole surface', async ({ page }) => {
-    // Every interactive element, not only the six fields: the chrome's links
+    // Every interactive element, not only the seven fields: the chrome's links
     // and the clear control are on this surface too, and the next epic's
     // controls will be. `axe-core` passes a 21 px control that has clearance,
     // so this is measured.
@@ -1169,7 +1223,7 @@ test.describe('editing a field', () => {
     // green accessibility run above says nothing about size. Measured, the
     // inputs were 23 px and the select 21 px before this was asserted.
     await openFull(page);
-    for (const slot of ['text', 'due-date', 'tags', 'priority', 'summary', 'notes']) {
+    for (const slot of ['text', 'due-date', 'tags', 'priority', 'summary', 'notes', 'project']) {
       const box = await fieldControl(page, slot).boundingBox();
       expect(box?.height ?? 0, `${slot} is under the 24 px floor`).toBeGreaterThanOrEqual(24);
       expect(box?.width ?? 0, `${slot} is under the 24 px floor`).toBeGreaterThanOrEqual(24);

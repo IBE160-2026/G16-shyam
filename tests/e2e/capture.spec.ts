@@ -171,6 +171,7 @@ test.describe('capture', () => {
       'id',
       'notes',
       'priority',
+      'project',
       'strickenControls',
       'suggestion',
       'summary',

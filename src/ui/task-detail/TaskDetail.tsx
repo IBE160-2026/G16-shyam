@@ -16,7 +16,7 @@ import { labels } from '../labels';
  * Task detail — every field PRD §3 defines, now editable in place
  * (AC 1, FR-3, UX-DR6, `m6` and `d5`).
  *
- * **It reads and writes six fields, and deletes the Task.** Completion stays
+ * **It reads and writes seven fields, and deletes the Task.** Completion stays
  * the record's act (Story 1.6) and has no second control here; what this
  * surface owns, since Story 1.7, is the `ACTIONS` block and the one Epic 1
  * control in it. Epic 2 owns every purple element the frames draw on this
@@ -41,10 +41,11 @@ import { labels } from '../labels';
  * own — a placeholder is not an accessible name, because it disappears the
  * moment anything is typed (AD-17, the same split `Capture.tsx` already makes).
  *
- * **Two rows the frames draw are not buildable, not merely deferred.**
- * `PROJECT` is Tier 3 and `Task` has no such field; `CREATED Mon 16 Nov 09:12`
- * needs a creation *instant*, and AD-2 keeps instants out of the domain
- * entirely. Neither is a gap to be filled in from this surface's side.
+ * **One row the frames draw is not buildable, not merely deferred.**
+ * `CREATED Mon 16 Nov 09:12` needs a creation *instant*, and AD-2 keeps
+ * instants out of the domain entirely — that is not a gap to be filled in
+ * from this surface's side. `PROJECT` is no longer in that category: Story
+ * 8.3 built it, structurally identical to `Notes`.
  */
 
 /** Apparatus type: Barlow Condensed 700, uppercase, tracked (UX-DR3). */
@@ -217,9 +218,21 @@ interface TextFieldProps {
   commit: (value: string) => string | null;
 }
 
-/** A `textarea`, so the user's own prose wraps and is readable in full. */
+/**
+ * A `textarea`, so the user's own prose wraps and is readable in full.
+ *
+ * **`rows={1}` gets the single-line height token, not `py-[3px]`.** `py-[3px]`
+ * on one row of body text measures 23 px — the same under-floor height the
+ * date and Tags inputs had before `SINGLE_LINE` was introduced for them (see
+ * that token's own comment) — so Project (Story 8.3, the first one-row
+ * `TextField`) needs the fixed 32 px token instead. A multi-row field
+ * (`rows={2}`/`{3}`) already clears the floor from its own line box and
+ * keeps `py-[3px]`, which `h-field-height-max` would clip to one line's
+ * height.
+ */
 function TextField({ id, name, placeholder, stored, rows, commit }: TextFieldProps) {
   const draft = useCommittedDraft(stored, commit);
+  const sizing = rows === 1 ? `${SINGLE_LINE} py-0` : 'py-[3px]';
   return (
     <>
       <ControlLabel id={id}>{name}</ControlLabel>
@@ -233,7 +246,7 @@ function TextField({ id, name, placeholder, stored, rows, commit }: TextFieldPro
           draft.onChange(event.target.value);
         }}
         onBlur={draft.onBlur}
-        className={`${CONTROL} w-full resize-none py-[3px]`}
+        className={`${CONTROL} w-full resize-none ${sizing}`}
       />
     </>
   );
@@ -246,7 +259,7 @@ export function TaskDetail({ task }: TaskDetailProps) {
 
   // One commit per field, each naming its own key. The patch is one key wide,
   // so the reducer merges exactly that field into the Task as it is now — a
-  // whole `Task` sent from here would carry the other five fields as they were
+  // whole `Task` sent from here would carry the other six fields as they were
   // when this surface rendered (AD-6, AC 1).
   const commitText = useCallback(
     (value: string): string | null => {
@@ -272,6 +285,21 @@ export function TaskDetail({ task }: TaskDetailProps) {
         return '';
       }
       editField(task.id, { notes: value });
+      return value;
+    },
+    [editField, task.id],
+  );
+
+  const commitProject = useCallback(
+    (value: string): string => {
+      // A blank is stored as `null`, so the canonical form is the empty
+      // string — which is what puts the placeholder back and stops a field
+      // full of whitespace re-committing on every later blur.
+      if (value.trim() === '') {
+        editField(task.id, { project: null });
+        return '';
+      }
+      editField(task.id, { project: value });
       return value;
     },
     [editField, task.id],
@@ -382,6 +410,17 @@ export function TaskDetail({ task }: TaskDetailProps) {
             stored={task.notes ?? ''}
             rows={2}
             commit={commitNotes}
+          />
+        </Field>
+
+        <Field slot="project" label={fields.project}>
+          <TextField
+            id="edit-project"
+            name={names.project}
+            placeholder={labels.taskDetail.noProject}
+            stored={task.project ?? ''}
+            rows={1}
+            commit={commitProject}
           />
         </Field>
 

@@ -216,6 +216,7 @@ describe('capture', () => {
       text: 'Submit assignment in IBE160',
       dueDate: null,
       notes: null,
+      project: null,
       tags: [],
       priority: 'medium',
       summary: null,
@@ -392,7 +393,7 @@ describe('task/field-edited', () => {
    *
    * The action carries an **id and a one-key patch**, never a whole `Task`. A
    * surface that sent back a Task it captured when it rendered would also send
-   * back the five fields as they were then, silently undoing anything that had
+   * back the six fields as they were then, silently undoing anything that had
    * changed in between — which is the single-writer defect AD-6 exists to
    * prevent, and the reason this reducer merges rather than replaces.
    */
@@ -400,7 +401,7 @@ describe('task/field-edited', () => {
   const second = createTask('id-2', 'Pay rent');
   const both: StoreState = { tasks: [first, second], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null, modelEngineFailure: null };
 
-  it('writes one field and leaves the other seven alone', () => {
+  it('writes one field and leaves the others alone', () => {
     const next = reduce(both, {
       type: 'task/field-edited',
       id: 'id-1',
@@ -428,11 +429,12 @@ describe('task/field-edited', () => {
     expect(next.tasks.map((task) => task.id)).toEqual(['id-1', 'id-2']);
   });
 
-  it('writes each of the six editable fields', () => {
+  it('writes each of the seven editable fields', () => {
     const edits = [
       { text: 'Submit the lab report' },
       { dueDate: '2026-11-20' },
       { notes: 'Hand in the PDF, not the .docx' },
+      { project: 'IBE160' },
       { tags: ['school', 'group'] },
       { priority: 'low' },
       { summary: 'Submit assignment' },
@@ -444,9 +446,15 @@ describe('task/field-edited', () => {
   });
 
   it('clears a nullable field rather than dropping it', () => {
-    const dated: Task = { ...first, dueDate: '2026-11-20', notes: 'something', summary: 'a summary' };
+    const dated: Task = {
+      ...first,
+      dueDate: '2026-11-20',
+      notes: 'something',
+      project: 'something',
+      summary: 'a summary',
+    };
     const state: StoreState = { tasks: [dated], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null, modelEngineFailure: null };
-    for (const edit of [{ dueDate: null }, { notes: null }, { summary: null }] as const) {
+    for (const edit of [{ dueDate: null }, { notes: null }, { project: null }, { summary: null }] as const) {
       const next = reduce(state, { type: 'task/field-edited', id: 'id-1', edit });
       expect(next.tasks[0], JSON.stringify(edit)).toEqual({ ...dated, ...edit });
     }

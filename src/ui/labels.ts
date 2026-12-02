@@ -480,12 +480,12 @@ export const labels = {
    * Task detail — every field PRD §3 defines, read and not acted on
    * (UX-DR6, AC 2).
    *
-   * **Seven rows, and the frames draw more than seven.** `m6` additionally
-   * draws `PROJECT` (Tier 3, Epic 8), `CREATED` (the Task has no creation
-   * field — AD-2 keeps instants out of the domain, so the row is not
-   * buildable), a course table and three controls; `d5` draws the same course
-   * table and an annotation under each value. Epic 2 and Epic 8 own all of it.
-   * What is here is AC 2's list exactly.
+   * **Eight rows, and the frames draw more than eight.** `m6` additionally
+   * draws `CREATED` (the Task has no creation field — AD-2 keeps instants out
+   * of the domain, so the row is not buildable), a course table and three
+   * controls; `d5` draws the same course table and an annotation under each
+   * value. Epic 2 owns the course table and its controls; `PROJECT` is no
+   * longer deferred — Story 8.3 built it.
    *
    * **The two frames disagree, and each supplies what the other lacks.** `m6`
    * is the only one that draws all seven as plain field rows, so **its order is
@@ -517,6 +517,7 @@ export const labels = {
       priority: 'PRIORITY',
       summary: 'SUMMARY',
       notes: 'NOTES',
+      project: 'PROJECT',
       completed: 'COMPLETED',
     },
     /**
@@ -556,6 +557,7 @@ export const labels = {
       priority: 'Priority',
       summary: 'Summary',
       notes: 'Notes',
+      project: 'Project',
       /**
        * The one way to remove a due date (FR-3).
        *
@@ -585,6 +587,7 @@ export const labels = {
     noTags: 'No tags',
     noSummary: 'No summary',
     noNotes: 'No notes',
+    noProject: 'No project',
     notCompleted: 'Not completed',
     /**
      * The `ACTIONS` block — what can be *done* to the Task, below what it is

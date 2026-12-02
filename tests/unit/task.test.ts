@@ -29,6 +29,7 @@ const VALID: Task = {
   text: 'Submit assignment in IBE160',
   dueDate: '2026-11-20',
   notes: 'Chapter four',
+  project: 'IBE160',
   tags: ['school'],
   priority: 'high',
   summary: 'Hand in the IBE160 assignment',
@@ -49,21 +50,22 @@ function stored(overrides: Record<string, unknown> = {}): Record<string, unknown
 }
 
 describe('the Task shape', () => {
-  it('carries exactly the eight fields PRD §3 names, plus the optional Suggestion fields, and no derived flag', () => {
+  it('carries exactly the nine fields PRD §3 names, plus the optional Suggestion fields, and no derived flag', () => {
     const task = createTask('id-1', 'Pay rent');
-    // `Project` is absent on purpose — Tier 3, Epic 8. A `completed` or
-    // `archived` boolean is absent on principle: both are computed from
-    // `completedAt`, and a stored flag would be a second source of truth
-    // (AD-7). `suggestion`, `strickenControls` and `textAtLastSuggestion`
-    // are the fields PRD §3 does not name directly — all three are optional
-    // and default to `null`/`[]`, which is why adding any of them did not
-    // bump `TASK_SCHEMA_VERSION` (AD-6, Epic 2, Story 8.1).
+    // A `completed` or `archived` boolean is absent on principle: both are
+    // computed from `completedAt`, and a stored flag would be a second
+    // source of truth (AD-7). `suggestion`, `strickenControls` and
+    // `textAtLastSuggestion` are the fields PRD §3 does not name directly —
+    // all three are optional and default to `null`/`[]`, which is why adding
+    // any of them did not bump `TASK_SCHEMA_VERSION` (AD-6, Epic 2, Story
+    // 8.1). `project` is Story 8.3's own addition, the same way.
     expect(Object.keys(task).sort()).toEqual([
       'completedAt',
       'dueDate',
       'id',
       'notes',
       'priority',
+      'project',
       'strickenControls',
       'suggestion',
       'summary',
@@ -73,12 +75,13 @@ describe('the Task shape', () => {
     ]);
   });
 
-  it('creates a Task at FR-1 defaults: medium, no Tags, no Summary, no Suggestion', () => {
+  it('creates a Task at FR-1 defaults: medium, no Tags, no Summary, no Project, no Suggestion', () => {
     expect(createTask('id-1', 'Pay rent')).toEqual({
       id: 'id-1',
       text: 'Pay rent',
       dueDate: null,
       notes: null,
+      project: null,
       tags: [],
       priority: 'medium',
       summary: null,
@@ -139,6 +142,7 @@ describe('validateTask', () => {
       text: 'Pay rent',
       dueDate: null,
       notes: null,
+      project: null,
       tags: [],
       priority: 'medium',
       summary: null,
@@ -189,6 +193,7 @@ describe('validateTask', () => {
       stored({ tags: 'school' }),
       stored({ tags: ['school', 3] }),
       stored({ notes: 12 }),
+      stored({ project: 12 }),
       stored({ summary: false }),
       stored({ dueDate: '20-11-2026' }),
       stored({ dueDate: '2026-02-30' }),

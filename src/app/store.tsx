@@ -112,7 +112,7 @@ export interface StoreState {
 /**
  * The fields a user may edit by hand (FR-3).
  *
- * Exactly the six Tier 1 fields of PRD §3, so `id` cannot be edited and
+ * Exactly the seven Tier 1 fields of PRD §3, so `id` cannot be edited and
  * `completedAt` cannot be set this way — completion is an act with its own
  * meaning and Story 1.6 gives it its own action. Derived from `Task` rather
  * than listed again, so a field added to the domain is either editable by name
@@ -346,7 +346,7 @@ export type Action =
  * surface captured when it rendered. That is the whole of Story 1.5's "that
  * field changes alone", and it is equally the whole of this story's "only
  * `completedAt` moves": a component that sent back a whole `Task` would also
- * send back the other seven fields as they were before, undoing anything that
+ * send back the other eight fields as they were before, undoing anything that
  * changed in between (AD-6).
  *
  * An action naming no Task — a surface outliving its Task — changes nothing,

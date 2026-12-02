@@ -70,6 +70,7 @@ describe('Smart List placement against the Fixture', () => {
         text: entry.text,
         dueDate: actualDueDate,
         notes: null,
+        project: null,
         tags: suggestion.tags,
         priority: suggestion.priority,
         summary: null,

@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 11-24-2026 18:15
-last_updated: 12-02-2026 11:30
+last_updated: 12-02-2026 13:00
 project: To-Do-List
 project_key: NOKEY
 tracking_system: file-system
@@ -94,5 +94,5 @@ development_status:
   epic-8: in-progress
   8-1-ask-for-a-fresh-proposal: done
   8-2-choose-how-long-completed-tasks-stay: done
-  8-3-group-tasks-under-a-project: backlog
+  8-3-group-tasks-under-a-project: review
   epic-8-retrospective: optional

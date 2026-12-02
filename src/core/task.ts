@@ -49,12 +49,9 @@ export const PRIORITIES: readonly Priority[] = ['high', 'medium', 'low'];
 export const DEFAULT_PRIORITY: Priority = 'medium';
 
 /**
- * One Task. Exactly PRD §3's fields, minus `Project`.
+ * One Task. Exactly PRD §3's fields.
  *
- * `Project` is Tier 3 and arrives in Epic 8 as an optional property no Tier 1
- * selector reads; adding it now would be a field with no writer and no reader.
- * Everything else §3 lists is here, and `text` is the only one that is not
- * optional.
+ * `text` is the only one that is not optional.
  *
  * `readonly` throughout because the store replaces Tasks rather than mutating
  * them: the reducer is the single writer (AD-6), and a mutable Task is an
@@ -67,6 +64,14 @@ export interface Task {
   readonly text: string;
   readonly dueDate: LocalDate | null;
   readonly notes: string | null;
+  /**
+   * The user's own free text naming what this Task belongs to (PRD §3,
+   * Epic 8, Story 8.3). Structurally identical to `notes` — same type, same
+   * reader, same generic edit path — because it is user-set and never
+   * proposed by any engine (AC 2): no `Suggestion`/`TaskSuggestion` shape
+   * carries it, and `core/rule-engine.ts` never reads or writes it.
+   */
+  readonly project: string | null;
   readonly tags: readonly string[];
   readonly priority: Priority;
   readonly summary: string | null;
@@ -146,6 +151,7 @@ export function createTask(id: string, text: string): Task {
     text,
     dueDate: null,
     notes: null,
+    project: null,
     tags: [],
     priority: DEFAULT_PRIORITY,
     summary: null,
@@ -275,6 +281,7 @@ export function validateTask(value: unknown): Task | null {
   const dueDate = readNullableDate(value.dueDate);
   const completedAt = readNullableDate(value.completedAt);
   const notes = readNullableText(value.notes);
+  const project = readNullableText(value.project);
   const summary = readNullableText(value.summary);
   const tags = readTags(value.tags);
   const suggestion = readNullableSuggestion(value.suggestion);
@@ -284,6 +291,7 @@ export function validateTask(value: unknown): Task | null {
     dueDate === UNREADABLE ||
     completedAt === UNREADABLE ||
     notes === UNREADABLE ||
+    project === UNREADABLE ||
     summary === UNREADABLE ||
     tags === UNREADABLE ||
     suggestion === UNREADABLE ||
@@ -301,6 +309,7 @@ export function validateTask(value: unknown): Task | null {
     text,
     dueDate,
     notes,
+    project,
     tags,
     priority,
     summary,

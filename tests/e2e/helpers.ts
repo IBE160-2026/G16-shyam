@@ -52,6 +52,7 @@ export function fixtureTask(index: number, overrides: Partial<SeedTask> = {}): S
     text: `Fixture task number ${String(index)}`,
     dueDate: null,
     notes: null,
+    project: null,
     tags: [],
     priority: 'medium',
     summary: null,

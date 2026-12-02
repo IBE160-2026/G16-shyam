@@ -113,15 +113,34 @@ in this project's scope.
 
 ### Measured engine comparison
 
-_Empty for now._ This section is reserved for the measured comparison between the Rule Engine and the
-Model Engine (FR-21, the comparison between the two engines' accuracy). Producing it needs a real
-API key and a real call to the model provider, outside this epic's scope — it is filled in Epic 7.
+Both engines were run against the committed Fixture (`fixture/tasks.json`, 13 hand-written entries,
+fixed reference date) with `npm run harness`, plus one real call per entry to the same adapter the
+app uses, to see what the Model Engine actually proposed. The Rule Engine scores 100% on every scored
+field; the Model Engine scores 61.5% on Tags, 61.5% on Priority, and 61.5% on Smart List placement
+(due date is not a Model Engine measurement — it never proposes one). That is expected: the Fixture
+was built from the Rule Engine's own keyword tables, so it measures how well the Model Engine's
+free-form judgment reproduces one literal rule set, not which engine understands tasks better in
+general. Of the Model Engine's 10 field-level mismatches, 6 are genuinely ambiguous judgment calls
+(for example, whether a deadline several days out deserves `high` priority over `medium`); the other
+4 are a repeatable pattern, split between not treating literal "today"/"tomorrow" phrasing as
+elevating priority the way the Rule Engine's keyword table does (3 cases) and tagging beyond the
+Fixture's single-tag convention (1 case). These are one-time measured numbers from a model call with
+no fixed `temperature`, not a live benchmark — a re-run is expected to land in the same range, not
+reproduce every value exactly. Full breakdown, every disagreement named, and the reasoning behind each
+one: [`.docs/results/engine-comparison.md`](.docs/results/engine-comparison.md).
 
 ### Model Engine Suggestion (screenshot)
 
-_Empty for now._ This section is reserved for a screenshot or recording of a Model Engine Suggestion,
-attributed as such, so the AI model is visible without anyone needing their own key. It stays empty
-for the same reason as above, and is filled in Epic 7.
+![A captured Task, "Submit assignment in IBE160 Friday", with its course panel open showing a
+pending Suggestion attributed to the Model Engine chip](.docs/results/model-engine-suggestion.png)
+
+A real Suggestion from the Model Engine, via the user's own API key with Cloud Suggestions on,
+captured against the running app — not a mock. The task row on the left shows the capture as it
+normally appears (due date, priority, and that no Tag was applied yet); the course panel on the
+right shows the chip reading "Model Engine" rather than "Rule Engine" (FR-11), which is the only
+visible difference between a Suggestion either engine can produce. Nothing is applied until the user
+acts on one of the per-field Punch, Edit, or Strike controls, or the Punch all / Strike all shortcuts
+shown at the bottom.
 
 ## Architecture
 

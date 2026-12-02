@@ -1,5 +1,6 @@
 # Åpne punkter
 
+- [ ] 2026-12-02 [story-8-3-implementasjon](942-2026-12-02-12-33-00-story-8-3-implementasjon.md) — `src/core/task.ts:176`s kommentar ("`null` is a legal value for five of the Task's eight fields") stemmer ikke med dagens `validateTask`-telling selv uten `project` tatt med; ser forhåndseksisterende ut, ikke forårsaket av Story 8.3 — avklares ved behov med git-blame
 - [x] 2026-12-02 [story-8-2-implementasjon](943-2026-12-02-11-51-19-story-8-2-implementasjon.md) — `sprint-status.yaml` har fortsatt `8-2-choose-how-long-completed-tasks-stay: backlog` etter at Story 8.2 ble implementert; ikke oppdatert til `done` (løst 2026-12-02 — oppdatert til `done` ved avslutning av bmad-build-auto-kjøringen)
 
 - [ ] 2026-12-01 [story-5-3-readme-architecture-section](953-2026-12-01-18-23-00-story-5-3-readme-architecture-section.md) — overskriften "Two engines, one interface" forekommer verbatim i både "AI decision" og den nye "Architecture"-seksjonen i README.md; tolket som innenfor specens egen pre-besvarte AC 3-lesning (duplikat seksjon, ikke duplikat overskrift), men ført for synlighet

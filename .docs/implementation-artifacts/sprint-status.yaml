@@ -87,7 +87,7 @@ development_status:
 
   epic-7: in-progress
   7-1-the-harness-measures-the-model-engine-on-the-same-fixture: done
-  7-2-the-comparison-is-committed: review
+  7-2-the-comparison-is-committed: done
   7-3-the-readme-carries-the-measured-results-and-the-attributed-s: backlog
   epic-7-retrospective: optional
 

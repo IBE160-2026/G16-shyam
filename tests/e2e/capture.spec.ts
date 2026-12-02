@@ -161,18 +161,22 @@ test.describe('capture', () => {
     expect(task?.completedAt).toBeNull();
     expect(typeof task?.id).toBe('string');
     // Nothing derived is stored: no `completed`, no `archived` (AD-7).
-    // `suggestion` is the one addition since Story 2.1 — the Rule Engine's
-    // proposal, attached at capture (Epic 2).
+    // `suggestion` is one addition since Story 2.1 — the Rule Engine's
+    // proposal, attached at capture (Epic 2); `strickenControls` and
+    // `textAtLastSuggestion` are Story 8.1's, both at their defaults until
+    // "Suggest again" has ever run for this Task.
     expect(Object.keys(task ?? {}).sort()).toEqual([
       'completedAt',
       'dueDate',
       'id',
       'notes',
       'priority',
+      'strickenControls',
       'suggestion',
       'summary',
       'tags',
       'text',
+      'textAtLastSuggestion',
     ]);
   });
 

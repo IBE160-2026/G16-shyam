@@ -61,6 +61,10 @@ export function fixtureTask(index: number, overrides: Partial<SeedTask> = {}): S
     // so an "expected after this mutation" object built from this factory
     // matches the real written-back bytes without each call site repeating it.
     suggestion: null,
+    // Same treatment, added by Story 8.1: every Task the app re-serializes
+    // carries both, empty/`null` until "Suggest again" has ever run for it.
+    strickenControls: [],
+    textAtLastSuggestion: null,
     ...overrides,
   };
 }

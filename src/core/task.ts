@@ -24,9 +24,11 @@ import { TASK_SCHEMA_VERSION } from './constants';
 import {
   isControlState,
   isEngine,
+  isSuggestionControlKey,
   isTag,
   type Control,
   type ControlState,
+  type SuggestionControlKey,
   type Tag,
   type TaskSuggestion,
 } from './suggestion';
@@ -79,6 +81,27 @@ export interface Task {
    * means.
    */
   readonly suggestion: TaskSuggestion | null;
+  /**
+   * Every `SuggestionControlKey` ever struck for this Task, across every
+   * Suggestion it has carried (Story 8.1, FR-22, AC 4).
+   *
+   * Lives on the Task rather than on `TaskSuggestion` alone because a
+   * refresh ("Suggest again") replaces `suggestion` wholesale — a struck
+   * state recorded only on the control itself would be forgotten the moment
+   * a fresh proposal arrives. Optional and defaulting to `[]` (AD-6): a
+   * document written before this field existed never struck anything.
+   */
+  readonly strickenControls: readonly SuggestionControlKey[];
+  /**
+   * The Task's own `text`, as it stood the last time a Suggestion was
+   * requested — `null` before any request has happened (Story 8.1, AC 2).
+   *
+   * A snapshot, not a derived value (Design Notes): nothing else records
+   * Suggestion history, so comparing this to the live `text` is how
+   * `maySuggestAgain` knows "edited since". Optional and defaulting to
+   * `null` (AD-6) for the same reason `suggestion` does.
+   */
+  readonly textAtLastSuggestion: string | null;
 }
 
 /**
@@ -128,6 +151,8 @@ export function createTask(id: string, text: string): Task {
     summary: null,
     completedAt: null,
     suggestion: null,
+    strickenControls: [],
+    textAtLastSuggestion: null,
   };
 }
 
@@ -199,6 +224,18 @@ function readNullableSuggestion(value: unknown): TaskSuggestion | null | typeof 
   return { engine: value.engine, tags, priority, summary };
 }
 
+/** An absent/`null` `strickenControls` reads as `[]` (AD-6); see `readTags`. */
+function readStrickenControls(value: unknown): readonly SuggestionControlKey[] | typeof UNREADABLE {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) return UNREADABLE;
+  const controls: SuggestionControlKey[] = [];
+  for (const control of value as readonly unknown[]) {
+    if (!isSuggestionControlKey(control)) return UNREADABLE;
+    controls.push(control);
+  }
+  return controls;
+}
+
 function readTags(value: unknown): readonly string[] | typeof UNREADABLE {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value)) return UNREADABLE;
@@ -241,13 +278,17 @@ export function validateTask(value: unknown): Task | null {
   const summary = readNullableText(value.summary);
   const tags = readTags(value.tags);
   const suggestion = readNullableSuggestion(value.suggestion);
+  const strickenControls = readStrickenControls(value.strickenControls);
+  const textAtLastSuggestion = readNullableText(value.textAtLastSuggestion);
   if (
     dueDate === UNREADABLE ||
     completedAt === UNREADABLE ||
     notes === UNREADABLE ||
     summary === UNREADABLE ||
     tags === UNREADABLE ||
-    suggestion === UNREADABLE
+    suggestion === UNREADABLE ||
+    strickenControls === UNREADABLE ||
+    textAtLastSuggestion === UNREADABLE
   ) {
     return null;
   }
@@ -255,7 +296,19 @@ export function validateTask(value: unknown): Task | null {
   // Rebuilt field by field rather than spread: a document carrying a
   // `completed` boolean from some future mistake must not survive the trip
   // through validation and become a second source of truth (AD-7).
-  return { id, text, dueDate, notes, tags, priority, summary, completedAt, suggestion };
+  return {
+    id,
+    text,
+    dueDate,
+    notes,
+    tags,
+    priority,
+    summary,
+    completedAt,
+    suggestion,
+    strickenControls,
+    textAtLastSuggestion,
+  };
 }
 
 /**

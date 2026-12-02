@@ -2,11 +2,23 @@ import { createContext, useCallback, useContext, useMemo, useReducer, type React
 import { parseDateWord } from '../core/date-words';
 import type { LocalDate } from '../core/localdate';
 import { createTask, type Priority, type Task } from '../core/task';
-import type { Control, ControlState, PersistentFailureReason, Tag, TaskSuggestion } from '../core/suggestion';
+import {
+  maySuggestAgain,
+  mergeFreshSuggestion,
+  type Control,
+  type ControlState,
+  type PersistentFailureReason,
+  type Suggestion,
+  type SuggestionControlKey,
+  type Tag,
+  type TaskSuggestion,
+} from '../core/suggestion';
 import type { Ids } from '../ports/id';
 import type { ApiKeyStorage, SettingsStorage, StorageFailure, TaskStorage } from '../ports/storage';
 import type { SuggestionEngine } from '../ports/suggestion-engine';
 import { mayAttemptModelEngine, proposeForTask, resolveModelSuggestion } from './suggestion-service';
+
+export type { SuggestionControlKey };
 
 /**
  * The single store, and the only writer to storage (AD-6).
@@ -119,14 +131,6 @@ export type EditableField = Exclude<keyof Task, 'id' | 'completedAt'>;
  * reducer is written to merge whatever it is given rather than to assume.
  */
 export type FieldEdit = { [K in EditableField]: Pick<Task, K> }[EditableField];
-
-/**
- * The three parts of a Suggestion a user can act on independently (FR-10,
- * Story 2.3) — `TaskSuggestion`'s own three control keys, named rather than
- * re-derived with `keyof`, because `engine` is a fourth key of that interface
- * and is not a control.
- */
-export type SuggestionControlKey = 'tags' | 'priority' | 'summary';
 
 /**
  * The value one control carries, by its key — `readonly Tag[]` for Tags, the
@@ -251,6 +255,33 @@ export type Action =
       readonly type: 'model-engine/failure-updated';
       readonly update: 'clear' | 'unchanged' | PersistentFailureReason;
     }
+  /**
+   * "Suggest again", kicked off (Story 8.1, AC 2, AC 5) — the explicit,
+   * user-triggered counterpart to `suggestion/requested` that an existing
+   * Task's refresh goes through instead.
+   *
+   * Marks the Task pending, the same flag `suggestion/requested` sets, and
+   * snapshots `textAtLastSuggestion` to the Task's own `text` as it stands
+   * right now — overwritten, not accumulated, on every request including a
+   * second refresh (Design Notes). `useRequestFreshSuggestion` is the one
+   * caller, and it dispatches this before reading the gate, mirroring
+   * `createTaskFromText`'s own "dispatch pending, then decide" order.
+   */
+  | { readonly type: 'suggestion/refresh-requested'; readonly id: string }
+  /**
+   * "Suggest again", resolved (Story 8.1, AC 1, AC 4, AC 6, AC 7): the
+   * pending flag clears and the named Task's `suggestion` is replaced by
+   * `core/suggestion.ts`'s `mergeFreshSuggestion`, applied to the Task's
+   * current `suggestion` and `strickenControls`.
+   *
+   * Carries the engine's raw `Suggestion` rather than a `TaskSuggestion` —
+   * unlike `suggestion/arrived` — because the merge has to see each
+   * control's *fresh* value next to the Task's *existing* `TaskSuggestion`
+   * to decide `punched`/`struck`/`open` per control; a `TaskSuggestion`
+   * with every control pre-set to `'open'` would have nothing left for the
+   * merge to resolve.
+   */
+  | { readonly type: 'suggestion/refreshed'; readonly id: string; readonly suggestion: Suggestion }
   /**
    * Punch: the proposed value of one control, written to its Task field, the
    * control marked `punched` (Story 2.3, AC 1).
@@ -417,6 +448,53 @@ function attachArrivedSuggestion(state: StoreState, id: string, suggestion: Task
 }
 
 /**
+ * `suggestion/refresh-requested`'s whole effect (Story 8.1, AC 2, AC 5): the
+ * pending flag sets, the same as `suggestion/requested`, and the named
+ * Task's `textAtLastSuggestion` is snapshotted to its own `text` right now.
+ *
+ * An id no Task carries is a no-op down to the identical state object, the
+ * same contract `setPendingSuggestion` already keeps. The snapshot write is
+ * itself a no-op when the text has not moved since the last request — the
+ * common case for a refresh triggered only because a control was struck —
+ * so a repeated refresh against unedited text never rewrites `tasks` beyond
+ * what `setPendingSuggestion` already did.
+ */
+function requestFreshSuggestionReduce(state: StoreState, id: string): StoreState {
+  const task = state.tasks.find((candidate) => candidate.id === id);
+  if (task === undefined) return state;
+  const pending = setPendingSuggestion(state, id, true);
+  if (task.textAtLastSuggestion === task.text) return pending;
+  const tasks = pending.tasks.map((candidate) =>
+    candidate.id === id ? { ...candidate, textAtLastSuggestion: task.text } : candidate,
+  );
+  return { ...pending, tasks };
+}
+
+/**
+ * `suggestion/refreshed`'s whole effect (Story 8.1, AC 1, AC 4, AC 6, AC 7):
+ * the pending flag clears unconditionally, and — only when the named Task
+ * still exists — its `suggestion` is replaced wholesale by
+ * `mergeFreshSuggestion`'s result, computed from the Task's *current*
+ * `suggestion` and `strickenControls`.
+ *
+ * Unlike `attachArrivedSuggestion`, there is no "only when `suggestion` is
+ * still `null`" guard: a refresh's whole purpose is to replace a Suggestion
+ * that is not `null`, and `mergeFreshSuggestion` is what keeps that
+ * replacement from clobbering a `punched` control or forgetting a struck
+ * one.
+ */
+function mergeFreshSuggestionIntoTask(state: StoreState, id: string, suggestion: Suggestion): StoreState {
+  const cleared = setPendingSuggestion(state, id, false);
+  const task = cleared.tasks.find((candidate) => candidate.id === id);
+  if (task === undefined) return cleared;
+  const merged = mergeFreshSuggestion(task.suggestion, suggestion, task.strickenControls);
+  const tasks = cleared.tasks.map((candidate) =>
+    candidate.id === id ? { ...candidate, suggestion: merged } : candidate,
+  );
+  return { ...cleared, tasks };
+}
+
+/**
  * `model-engine/failure-updated`'s whole effect (Story 6.4, AD-4): a no-op
  * on `'unchanged'` (a transient failure records nothing — "nothing is
  * recorded" means `modelEngineFailure` stays exactly as it was), `null` on
@@ -486,7 +564,17 @@ function applySuggestionControl<K extends SuggestionControlKey>(
     // unsound write — the looseness is contained to this one line, the same
     // way `mergeOneTask`'s `Partial<Task>` is.
     const nextSuggestion = { ...task.suggestion, [control]: nextControl } as TaskSuggestion;
-    const next: Task = { ...task, suggestion: nextSuggestion };
+    // Struck, once struck, forever struck for this Task (Story 8.1, AC 4):
+    // recorded here, the one place every strike — single or Strike all —
+    // writes `struck`, so neither path can forget to track it. A no-op when
+    // the key is already recorded, which a second strike cannot reach
+    // anyway (the control is no longer `open`), but Strike all walks every
+    // open control in one pass and must not add the same key twice.
+    const strickenControls =
+      patch.controlState === 'struck' && !task.strickenControls.includes(control)
+        ? [...task.strickenControls, control]
+        : task.strickenControls;
+    const next: Task = { ...task, suggestion: nextSuggestion, strickenControls };
 
     if (patch.fieldValue === undefined) return next;
     // Field name per control (Code Map): `tags` casts `readonly Tag[]` to
@@ -659,6 +747,10 @@ export function reduce(state: StoreState, action: Action): StoreState {
       return setPendingSuggestion(state, action.id, true);
     case 'suggestion/arrived':
       return attachArrivedSuggestion(state, action.id, action.suggestion);
+    case 'suggestion/refresh-requested':
+      return requestFreshSuggestionReduce(state, action.id);
+    case 'suggestion/refreshed':
+      return mergeFreshSuggestionIntoTask(state, action.id, action.suggestion);
     case 'model-engine/failure-updated':
       return updateModelEngineFailure(state, action.update);
     case 'suggestion/control-punched': {
@@ -862,6 +954,92 @@ export function captureTask(ids: Ids, text: string, today: LocalDate): Task | nu
   return { ...withDueDate, suggestion };
 }
 
+/**
+ * A `TaskSuggestion` — every control still `'open'`, straight off
+ * `proposeForTask`/`resolveModelSuggestion` — read back as the engine's raw
+ * `Suggestion` (Story 8.1).
+ *
+ * `mergeFreshSuggestion` needs the fresh *value* of each control, not its
+ * state (every control here is `'open'` regardless of which engine
+ * produced it), so this undoes `toTaskSuggestion`'s own wrapping rather than
+ * adding a second return shape to `suggestion-service.ts`, which Boundaries
+ * says to reuse unchanged.
+ */
+function toSuggestion(taskSuggestion: TaskSuggestion): Suggestion {
+  return {
+    engine: taskSuggestion.engine,
+    tags: taskSuggestion.tags.value,
+    priority: taskSuggestion.priority.value,
+    summary: taskSuggestion.summary.value,
+  };
+}
+
+/**
+ * "Suggest again"'s whole effect (Story 8.1, AC 1, AC 2, AC 5, AC 7),
+ * extracted out of the `requestFreshSuggestion` hook below exactly the way
+ * `captureTask` above is already extracted out of `createTaskFromText` — a
+ * plain function, so the gate, the fallback and the two dispatches it makes
+ * can be exercised directly, with no React render needed to prove them.
+ *
+ * `state` and `today` are arguments rather than something this function
+ * closes over, and every dispatch goes through the `dispatch` it is handed
+ * — the hook's own `useCallback` supplies the live values on every call, so
+ * a render in between two presses always sees the current Task. Both
+ * `maySuggestAgain` and the already-pending check gate here, in addition to
+ * the UI's own disabled attribute (AC 5), because a caller — a test, a
+ * future surface — may call this with neither guard in front of it.
+ */
+export function requestFreshSuggestionEffect(
+  state: StoreState,
+  id: string,
+  today: LocalDate,
+  apiKeyStorage: ApiKeyStorage,
+  settingsStorage: SettingsStorage,
+  engine: SuggestionEngine,
+  dispatch: (action: Action) => void,
+): void {
+  const task = state.tasks.find((candidate) => candidate.id === id);
+  if (task === undefined) return;
+  if (state.pendingSuggestionTaskIds.has(id)) return;
+  if (!maySuggestAgain(task)) return;
+
+  dispatch({ type: 'suggestion/refresh-requested', id });
+
+  // The due-date span is re-derived the same way `captureTask` derives it,
+  // even though a refresh never touches `dueDate` itself (FR-23's, never a
+  // Suggestion's, to propose): `proposeForTask`'s Summary rule strips the
+  // date phrase using this span, and skipping the re-parse would leave that
+  // phrase in a refreshed Summary for a Task whose text contains a date
+  // word — not "exactly as initial capture does" (AC 7).
+  const parsed = parseDateWord(task.text, today);
+  // The Rule Engine's own Suggestion, computed once — the fallback for the
+  // async path, and the whole answer when the gate is closed.
+  const fallback = proposeForTask(task, parsed === null ? null : parsed.span);
+
+  // The gate, read fresh for this request (AD-3), same as capture.
+  if (!mayAttemptModelEngine(apiKeyStorage, settingsStorage)) {
+    dispatch({ type: 'suggestion/refreshed', id, suggestion: toSuggestion(fallback) });
+    return;
+  }
+
+  // Unreachable today, same as `createTaskFromText`'s own guard: the gate
+  // above already confirmed a key is present. Guarded anyway so a refresh
+  // can never stay pending forever (NFR-6).
+  const apiKey = apiKeyStorage.readKey();
+  if (apiKey === null) {
+    dispatch({ type: 'suggestion/refreshed', id, suggestion: toSuggestion(fallback) });
+    return;
+  }
+
+  // Exactly one call, fired after the dispatch above and never awaited — the
+  // same "dispatch pending, then decide" order `createTaskFromText` follows
+  // (FR-8, NFR-1).
+  void resolveModelSuggestion(engine, apiKey, task.text, fallback).then((outcome) => {
+    dispatch({ type: 'suggestion/refreshed', id, suggestion: toSuggestion(outcome.suggestion) });
+    dispatch({ type: 'model-engine/failure-updated', update: outcome.failureUpdate });
+  });
+}
+
 interface StoreValue {
   readonly state: StoreState;
   /** Creates a Task from text, or returns `null` when there is nothing to create. */
@@ -886,6 +1064,12 @@ interface StoreValue {
   readonly punchAllSuggestionControls: (id: string) => void;
   /** Strikes every currently-`open` control of one Task's Suggestion (FR-10, Story 2.5, AC 2). */
   readonly strikeAllSuggestionControls: (id: string) => void;
+  /**
+   * "Suggest again": re-runs the same gate/fallback sequence
+   * `createTaskFromText` uses and merges the result into the named Task's
+   * Suggestion (FR-22, Story 8.1, AC 1, AC 4, AC 5, AC 6, AC 7).
+   */
+  readonly requestFreshSuggestion: (id: string) => void;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
@@ -1065,6 +1249,17 @@ export function StoreProvider({
     dispatch({ type: 'suggestion/all-struck', id });
   }, []);
 
+  // "Suggest again" (Story 8.1, AC 1, AC 2, AC 5, AC 7): `requestFreshSuggestionEffect`
+  // above is the whole of it — this hook only supplies the live `state`,
+  // `today`, ports, `engine` and `dispatch` on every call, so a render in
+  // between two presses always sees the current Task.
+  const requestFreshSuggestion = useCallback(
+    (id: string): void => {
+      requestFreshSuggestionEffect(state, id, today, apiKeyStorage, settingsStorage, engine, dispatch);
+    },
+    [state, today, apiKeyStorage, settingsStorage, engine],
+  );
+
   const value = useMemo<StoreValue>(
     () => ({
       state,
@@ -1079,6 +1274,7 @@ export function StoreProvider({
       undoLastReview,
       punchAllSuggestionControls,
       strikeAllSuggestionControls,
+      requestFreshSuggestion,
     }),
     [
       state,
@@ -1093,6 +1289,7 @@ export function StoreProvider({
       undoLastReview,
       punchAllSuggestionControls,
       strikeAllSuggestionControls,
+      requestFreshSuggestion,
     ],
   );
 
@@ -1277,4 +1474,18 @@ export function usePunchAllSuggestionControls(): (id: string) => void {
  */
 export function useStrikeAllSuggestionControls(): (id: string) => void {
   return useStore().strikeAllSuggestionControls;
+}
+
+/**
+ * "Suggest again": re-runs the Suggestion Engine for an existing Task
+ * (FR-22, Story 8.1, AC 1, AC 5).
+ *
+ * The id alone — the gate, the fallback and the merge all happen inside the
+ * store. A no-op when a refresh is already pending for the Task or
+ * `maySuggestAgain` says it is not yet eligible (AC 2, AC 5), both checked
+ * again here even though the UI's own `disabled` attribute already means a
+ * press cannot normally reach this call.
+ */
+export function useRequestFreshSuggestion(): (id: string) => void {
+  return useStore().requestFreshSuggestion;
 }

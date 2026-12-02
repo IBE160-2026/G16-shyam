@@ -170,14 +170,15 @@ test.describe('opening a Task', () => {
     // surface belongs to Epic 2, and the editable fields Story 1.5 adds are
     // native controls rather than an Apply/Cancel pair.
     await expect(page.locator('[data-surface="task-detail"] table')).toHaveCount(0);
-    // Two buttons, and exactly two: the due date's clear control (Story 1.5)
-    // and the `ACTIONS` block's delete control (Story 1.7). No Apply, no
-    // Cancel — the review idiom belongs to Epic 2 — and no `COMPLETE`, which
-    // would be a second completion control the record already owns.
+    // Three buttons, and exactly three: the due date's clear control (Story
+    // 1.5), the `ACTIONS` block's `SUGGEST AGAIN` (Story 8.1) and its
+    // delete control (Story 1.7). No Apply, no Cancel — the review idiom
+    // belongs to Epic 2 — and no `COMPLETE`, which would be a second
+    // completion control the record already owns.
     const buttons = page.locator('[data-surface="task-detail"] button');
-    await expect(buttons).toHaveCount(2);
+    await expect(buttons).toHaveCount(3);
     expect(await buttons.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-action'))))
-      .toEqual(['clear-due-date', 'delete-task']);
+      .toEqual(['clear-due-date', 'suggest-again', 'delete-task']);
 
     // Exactly the six editable fields, no more: `completed` stays read-only.
     const controls = page.locator('[data-surface="task-detail"] [data-edit]');
@@ -1135,12 +1136,14 @@ test.describe('editing a field', () => {
 
     await expect(page.locator('[data-action="clear-due-date"]')).toHaveCount(0);
     // No *field* control is left on the surface with nothing to act on. The
-    // `ACTIONS` block's `DELETE` is excluded by name: Story 1.7 put it there
-    // deliberately and it acts on the Task rather than on a field, so a bare
-    // `button` count would now be asserting that this story's block does not
-    // exist.
+    // `ACTIONS` block's `DELETE` and `SUGGEST AGAIN` are excluded by name:
+    // Story 1.7 and Story 8.1 put them there deliberately and both act on
+    // the Task rather than on a field, so a bare `button` count would now be
+    // asserting that this story's block does not exist.
     await expect(
-      page.locator('[data-surface="task-detail"] button:not([data-action="delete-task"])'),
+      page.locator(
+        '[data-surface="task-detail"] button:not([data-action="delete-task"]):not([data-action="suggest-again"])',
+      ),
     ).toHaveCount(0);
 
     // And a date set from empty brings the control with it.
@@ -1195,6 +1198,86 @@ test.describe('editing a field', () => {
     ).toEqual([]);
     await expectNoHorizontalScroll(page);
   });
+});
+
+test.describe('Suggest again (Story 8.1)', () => {
+  /** This sentence is the Rule Engine's own trigger text (FR-7, `course-panel.spec.ts`). */
+  const SENTENCE = 'Submit assignment in IBE160';
+
+  test('a struck control reappears struck, not open, after a refresh (AC 1, AC 2, AC 4)', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await capture(page, SENTENCE);
+
+    const panel = page.locator('[data-slot="course-panel"]');
+    await panel.locator('[data-control="1"] [data-slot="strike"]').click();
+    await expect(panel.locator('[data-control="1"]')).toHaveAttribute('data-state', 'struck');
+
+    // Striking a control is one of the two things that makes the button
+    // eligible (AC 2) — the other, a text edit, is covered below.
+    await page.locator('[data-record] [data-slot="open"]').first().click();
+    const suggestAgain = page.locator('[data-action="suggest-again"]');
+    await expect(suggestAgain).toBeEnabled();
+    await suggestAgain.click();
+
+    // Back on Today: the struck control carries a fresh value but is struck
+    // again at once, never reopened, and the other two — never struck or
+    // punched — are open with their own fresh proposal.
+    await page.goto('/#/today');
+    await expect(panel.locator('[data-control="1"]')).toHaveAttribute('data-state', 'struck');
+    await expect(panel.locator('[data-control="2"]')).toHaveAttribute('data-state', 'open');
+    await expect(panel.locator('[data-control="3"]')).toHaveAttribute('data-state', 'open');
+  });
+
+  test('is disabled until a control was struck or the text moved since the last request, then enables on an edit (AC 2, AC 3)', async ({
+    page,
+  }) => {
+    // Seeded rather than captured: a fresh capture's own `textAtLastSuggestion`
+    // is `null` ("never requested"), which the I/O matrix's own "not yet
+    // eligible" row does not treat as "edited since" — only a Task that has
+    // already been refreshed once carries a `textAtLastSuggestion` to compare
+    // the live text against. Seeding reaches that state directly, with no
+    // control ever struck, so the edit below is the only thing turning it on.
+    await seed(
+      page,
+      taskDocument([
+        fixtureTask(0, {
+          id: 'task-1',
+          text: 'Submit the lab report',
+          suggestion: {
+            engine: 'rule',
+            tags: { value: [], state: 'open' },
+            priority: { value: 'medium', state: 'open' },
+            summary: { value: 'Submit the lab report', state: 'open' },
+          },
+          textAtLastSuggestion: 'Submit the lab report',
+        }),
+      ]),
+    );
+    await page.goto('/#/task/task-1');
+    const suggestAgain = page.locator('[data-action="suggest-again"]');
+
+    // Not yet eligible: nothing struck, and the text is exactly what it was
+    // at the last request.
+    await expect(suggestAgain).toBeDisabled();
+
+    // Nothing reaches the network while the field is only edited (AC 3): no
+    // engine call fires on its own, so the button is the one thing that can
+    // ever enable it.
+    const requests: string[] = [];
+    page.on('request', (request) => {
+      requests.push(request.url());
+    });
+
+    await fieldControl(page, 'text').fill('Submit the final lab report');
+    await fieldControl(page, 'text').blur();
+
+    await expect(suggestAgain).toBeEnabled();
+    const origin = new URL(page.url()).origin;
+    expect(requests.filter((url) => new URL(url).origin !== origin)).toEqual([]);
+  });
+
 });
 
 test.describe('the accessibility floor on Task detail', () => {

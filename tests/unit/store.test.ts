@@ -7,14 +7,16 @@ import {
   createPersistingReducer,
   initialStoreState,
   reduce,
+  requestFreshSuggestionEffect,
   type Action,
   type StoreState,
 } from '../../src/app/store';
 import { STORAGE_KEYS } from '../../src/adapters/local-storage';
 import { createTask, type Task } from '../../src/core/task';
-import type { TaskSuggestion } from '../../src/core/suggestion';
+import type { EngineResult, Suggestion, TaskSuggestion } from '../../src/core/suggestion';
 import type { Ids } from '../../src/ports/id';
-import type { StorageFailure, StorageRead, StorageWrite, TaskStorage } from '../../src/ports/storage';
+import type { ApiKeyStorage, SettingsStorage, StorageFailure, StorageRead, StorageWrite, TaskStorage } from '../../src/ports/storage';
+import type { SuggestionEngine } from '../../src/ports/suggestion-engine';
 
 /**
  * The single store: its named actions, the single-writer rule, and what happens
@@ -100,6 +102,43 @@ function recordingStorage(initial: readonly Task[] = []): RecordingStorage {
 
 const EMPTY: StoreState = { tasks: [], readFailure: null, writeFailure: null, pendingSuggestionTaskIds: new Set(), lastReview: null, modelEngineFailure: null };
 
+/** A fake `ApiKeyStorage` that answers with whatever `key` is set to (mirrors `suggestion-service.test.ts`). */
+function fakeApiKeyStorage(key: string | null): ApiKeyStorage {
+  return {
+    readKey: () => key,
+    writeKey: () => undefined,
+    clearKey: () => undefined,
+  };
+}
+
+/** A fake `SettingsStorage` that answers with whatever `enabled` is set to. */
+function fakeSettingsStorage(enabled: boolean): SettingsStorage {
+  return {
+    readCloudSuggestions: () => enabled,
+    writeCloudSuggestions: () => undefined,
+  };
+}
+
+/** A fake `SuggestionEngine` that records every `propose` call and answers with `result`. */
+function fakeEngine(result: EngineResult): { engine: SuggestionEngine; calls: Array<[string, string]> } {
+  const calls: Array<[string, string]> = [];
+  return {
+    calls,
+    engine: {
+      async propose(text: string, apiKey: string): Promise<EngineResult> {
+        calls.push([text, apiKey]);
+        return result;
+      },
+    },
+  };
+}
+
+/** Every action a call records, in order — the `dispatch` `requestFreshSuggestionEffect` is handed in these tests. */
+function recordingDispatch(): { dispatch: (action: Action) => void; actions: Action[] } {
+  const actions: Action[] = [];
+  return { dispatch: (action) => actions.push(action), actions };
+}
+
 /**
  * Monday 2026-11-16 — the reference date, passed in as the argument it is.
  *
@@ -178,6 +217,8 @@ describe('capture', () => {
         priority: { value: 'high', state: 'open' },
         summary: { value: 'Submit assignment in IBE160', state: 'open' },
       },
+      strickenControls: [],
+      textAtLastSuggestion: null,
     });
   });
 
@@ -901,6 +942,273 @@ describe('suggestion/arrived with a Model Engine Suggestion (Story 6.3)', () => 
 });
 
 /**
+ * `suggestion/refresh-requested` and `suggestion/refreshed` (Story 8.1, AC
+ * 1, AC 2, AC 4, AC 5, AC 6, AC 7) — "Suggest again"'s own two actions,
+ * exercised the same way `suggestion/requested`/`suggestion/arrived` are
+ * above: directly against `reduce`, with the I/O matrix's punched-survives
+ * and struck-stays-struck rows as the two cases that matter most.
+ */
+describe('suggestion/refresh-requested and suggestion/refreshed (Story 8.1)', () => {
+  const openSuggestion: TaskSuggestion = {
+    engine: 'rule',
+    tags: { value: ['school'], state: 'open' },
+    priority: { value: 'medium', state: 'open' },
+    summary: { value: 'Old summary', state: 'open' },
+  };
+
+  const fresh: Suggestion = { tags: ['work'], priority: 'low', summary: 'Fresh summary', engine: 'model' };
+
+  function stateWith(task: Task): StoreState {
+    return {
+      tasks: [task],
+      readFailure: null,
+      writeFailure: null,
+      pendingSuggestionTaskIds: new Set(),
+      lastReview: null,
+      modelEngineFailure: null,
+    };
+  }
+
+  describe('suggestion/refresh-requested', () => {
+    it('marks the Task pending and snapshots textAtLastSuggestion to its current text', () => {
+      const task: Task = { ...createTask('id-1', 'Pay the rent'), suggestion: openSuggestion };
+      const next = reduce(stateWith(task), { type: 'suggestion/refresh-requested', id: 'id-1' });
+      expect(next.pendingSuggestionTaskIds.has('id-1')).toBe(true);
+      expect(next.tasks[0]?.textAtLastSuggestion).toBe('Pay the rent');
+    });
+
+    it('overwrites a prior snapshot rather than accumulating it', () => {
+      const task: Task = {
+        ...createTask('id-1', 'Pay the rent now'),
+        suggestion: openSuggestion,
+        textAtLastSuggestion: 'Pay the rent',
+      };
+      const next = reduce(stateWith(task), { type: 'suggestion/refresh-requested', id: 'id-1' });
+      expect(next.tasks[0]?.textAtLastSuggestion).toBe('Pay the rent now');
+    });
+
+    it('is a no-op, down to the state object, for an id no Task carries', () => {
+      const task: Task = { ...createTask('id-1', 'Pay the rent'), suggestion: openSuggestion };
+      const state = stateWith(task);
+      expect(reduce(state, { type: 'suggestion/refresh-requested', id: 'missing' })).toBe(state);
+    });
+  });
+
+  describe('suggestion/refreshed', () => {
+    it('clears the pending flag and replaces the Task\'s Suggestion wholesale', () => {
+      const task: Task = { ...createTask('id-1', 'Pay the rent'), suggestion: openSuggestion };
+      const pending: StoreState = { ...stateWith(task), pendingSuggestionTaskIds: new Set(['id-1']) };
+      const next = reduce(pending, { type: 'suggestion/refreshed', id: 'id-1', suggestion: fresh });
+      expect(next.pendingSuggestionTaskIds.has('id-1')).toBe(false);
+      expect(next.tasks[0]?.suggestion?.engine).toBe('model');
+    });
+
+    it('keeps a punched control verbatim — its value and state survive the refresh untouched (AC 6)', () => {
+      const punchedSuggestion: TaskSuggestion = {
+        ...openSuggestion,
+        priority: { value: 'high', state: 'punched' },
+      };
+      const task: Task = { ...createTask('id-1', 'Pay the rent'), suggestion: punchedSuggestion, priority: 'high' };
+      const next = reduce(stateWith(task), { type: 'suggestion/refreshed', id: 'id-1', suggestion: fresh });
+      expect(next.tasks[0]?.suggestion?.priority).toEqual({ value: 'high', state: 'punched' });
+      // The Task field a punch would have written is untouched too — a
+      // refresh never writes a Task field itself (AD-15).
+      expect(next.tasks[0]?.priority).toBe('high');
+    });
+
+    it('gives a struck control key the fresh value, immediately struck, never open (AC 4)', () => {
+      const task: Task = {
+        ...createTask('id-1', 'Pay the rent'),
+        suggestion: openSuggestion,
+        strickenControls: ['summary'],
+      };
+      const next = reduce(stateWith(task), { type: 'suggestion/refreshed', id: 'id-1', suggestion: fresh });
+      expect(next.tasks[0]?.suggestion?.summary).toEqual({ value: 'Fresh summary', state: 'struck' });
+    });
+
+    it('is a no-op on tasks, down to the identical array, for an id no Task carries', () => {
+      const task: Task = { ...createTask('id-1', 'Pay the rent'), suggestion: openSuggestion };
+      const state = stateWith(task);
+      const next = reduce(state, { type: 'suggestion/refreshed', id: 'missing', suggestion: fresh });
+      expect(next.tasks).toBe(state.tasks);
+    });
+
+    it('triggers a write, since tasks moves by reference', () => {
+      const task: Task = { ...createTask('id-1', 'Pay the rent'), suggestion: openSuggestion };
+      const storage = recordingStorage([task]);
+      const reducer = createPersistingReducer(storage);
+      reducer(stateWith(task), { type: 'suggestion/refreshed', id: 'id-1', suggestion: fresh });
+      expect(storage.writes).toHaveLength(1);
+    });
+  });
+});
+
+/**
+ * `requestFreshSuggestionEffect` (Story 8.1, AC 1, AC 2, AC 5, AC 7) —
+ * `requestFreshSuggestion`'s whole orchestration, extracted out of the
+ * `useCallback` hook the same way `captureTask` is extracted out of
+ * `createTaskFromText`, so the gate, the fallback and the dispatches it
+ * makes can be exercised directly rather than only through the two reducer
+ * actions in isolation.
+ */
+describe('requestFreshSuggestionEffect (Story 8.1)', () => {
+  const MONDAY_LOCAL = '2026-11-16';
+
+  const openSuggestion: TaskSuggestion = {
+    engine: 'rule',
+    tags: { value: ['school'], state: 'open' },
+    priority: { value: 'medium', state: 'open' },
+    summary: { value: 'Old summary', state: 'open' },
+  };
+
+  // `textAtLastSuggestion` differs from `text`, which is what makes
+  // `maySuggestAgain` eligible (AC 2) — the "is a no-op" test below covers
+  // the pending guard, not eligibility, so eligibility is a given here.
+  const task: Task = {
+    ...createTask('id-1', 'Submit assignment in IBE160'),
+    suggestion: openSuggestion,
+    textAtLastSuggestion: 'An earlier version of the sentence',
+  };
+
+  function stateWith(overrides: Partial<StoreState> = {}): StoreState {
+    return {
+      tasks: [task],
+      readFailure: null,
+      writeFailure: null,
+      pendingSuggestionTaskIds: new Set(),
+      lastReview: null,
+      modelEngineFailure: null,
+      ...overrides,
+    };
+  }
+
+  it('is a no-op when a refresh is already pending for the Task (AC 5)', () => {
+    const { dispatch, actions } = recordingDispatch();
+    const pending = stateWith({ pendingSuggestionTaskIds: new Set(['id-1']) });
+
+    requestFreshSuggestionEffect(
+      pending,
+      'id-1',
+      MONDAY_LOCAL,
+      fakeApiKeyStorage(null),
+      fakeSettingsStorage(false),
+      fakeEngine({ ok: false, kind: 'transient' }).engine,
+      dispatch,
+    );
+
+    expect(actions).toEqual([]);
+  });
+
+  it('with the gate closed, dispatches refresh-requested then refreshed with the Rule Engine fallback', () => {
+    const { dispatch, actions } = recordingDispatch();
+
+    requestFreshSuggestionEffect(
+      stateWith(),
+      'id-1',
+      MONDAY_LOCAL,
+      fakeApiKeyStorage(null),
+      fakeSettingsStorage(false),
+      fakeEngine({ ok: false, kind: 'transient' }).engine,
+      dispatch,
+    );
+
+    expect(actions).toHaveLength(2);
+    expect(actions[0]).toEqual({ type: 'suggestion/refresh-requested', id: 'id-1' });
+    const refreshed = actions[1];
+    if (refreshed?.type !== 'suggestion/refreshed') throw new Error('expected suggestion/refreshed');
+    // The Rule Engine's own proposal for this sentence (FR-7): never the
+    // Model Engine, since the gate (no key, no consent) never opens.
+    expect(refreshed.suggestion.engine).toBe('rule');
+    expect(refreshed.suggestion.tags).toEqual(['school']);
+  });
+
+  it('with the gate open and the engine resolving successfully, dispatches refreshed with the Model Suggestion (AC 7)', async () => {
+    const { dispatch, actions } = recordingDispatch();
+    const modelSuggestion: Suggestion = { tags: ['work'], priority: 'high', summary: 'A fresh take', engine: 'model' };
+    const { engine, calls } = fakeEngine({ ok: true, suggestion: modelSuggestion, engine: 'model' });
+
+    requestFreshSuggestionEffect(
+      stateWith(),
+      'id-1',
+      MONDAY_LOCAL,
+      fakeApiKeyStorage('sk-fake'),
+      fakeSettingsStorage(true),
+      engine,
+      dispatch,
+    );
+
+    // The call is fired but never awaited by the function itself (FR-8,
+    // NFR-1) — only `suggestion/refresh-requested` has landed synchronously.
+    expect(actions).toEqual([{ type: 'suggestion/refresh-requested', id: 'id-1' }]);
+    expect(calls).toEqual([['Submit assignment in IBE160', 'sk-fake']]);
+
+    // Letting the microtask queue drain is what settles the `.then`.
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(actions).toHaveLength(3);
+    const refreshed = actions[1];
+    if (refreshed?.type !== 'suggestion/refreshed') throw new Error('expected suggestion/refreshed');
+    expect(refreshed.suggestion).toEqual(modelSuggestion);
+    expect(actions[2]).toEqual({ type: 'model-engine/failure-updated', update: 'clear' });
+  });
+
+  it('with the gate open and the engine failing, dispatches refreshed with the Rule Engine fallback plus the failure update (AC 7)', async () => {
+    const { dispatch, actions } = recordingDispatch();
+    const { engine } = fakeEngine({ ok: false, kind: 'persistent', reason: 'invalid_key' });
+
+    requestFreshSuggestionEffect(
+      stateWith(),
+      'id-1',
+      MONDAY_LOCAL,
+      fakeApiKeyStorage('sk-fake'),
+      fakeSettingsStorage(true),
+      engine,
+      dispatch,
+    );
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(actions).toHaveLength(3);
+    const refreshed = actions[1];
+    if (refreshed?.type !== 'suggestion/refreshed') throw new Error('expected suggestion/refreshed');
+    // The fallback, not the failed call's own (absent) Suggestion.
+    expect(refreshed.suggestion.engine).toBe('rule');
+    expect(refreshed.suggestion.tags).toEqual(['school']);
+    expect(actions[2]).toEqual({ type: 'model-engine/failure-updated', update: 'invalid_key' });
+  });
+
+  it('re-derives the due-date span the same way captureTask does, so a refreshed Summary strips a date word too (AC 7)', async () => {
+    const dated: Task = {
+      ...createTask('id-2', 'Submit assignment in IBE160 Friday'),
+      suggestion: openSuggestion,
+      textAtLastSuggestion: 'An earlier version of the sentence',
+    };
+    const { dispatch, actions } = recordingDispatch();
+
+    requestFreshSuggestionEffect(
+      stateWith({ tasks: [dated] }),
+      'id-2',
+      MONDAY_LOCAL,
+      fakeApiKeyStorage(null),
+      fakeSettingsStorage(false),
+      fakeEngine({ ok: false, kind: 'transient' }).engine,
+      dispatch,
+    );
+
+    const refreshed = actions[1];
+    if (refreshed?.type !== 'suggestion/refreshed') throw new Error('expected suggestion/refreshed');
+    // `captureTask`'s own Summary for this exact sentence strips "Friday" —
+    // asserted directly against it below, so this cannot pass by agreeing
+    // with a value computed twice the same wrong way.
+    const captured = captureTask(countingIds(), 'Submit assignment in IBE160 Friday', MONDAY_LOCAL);
+    expect(refreshed.suggestion.summary).toBe(captured?.suggestion?.summary.value);
+    expect(refreshed.suggestion.summary).not.toContain('Friday');
+  });
+});
+
+/**
  * `model-engine/failure-updated` (Story 6.4, AD-4): `'unchanged'` is a no-op
  * (a transient failure records nothing), `'clear'` sets `modelEngineFailure`
  * to `null` (and is itself a no-op when already `null`), and a reason sets
@@ -1038,6 +1346,13 @@ describe('punch, edit-and-apply and strike one control (Story 2.3)', () => {
     // The other two controls and fields, untouched.
     expect(task?.tags).toEqual([]);
     expect(task?.priority).toBe('medium');
+  });
+
+  it('records a struck control on the Task itself, so it stays struck across a later refresh (Story 8.1, AC 4)', () => {
+    const next = reduce(both, { type: 'suggestion/control-struck', id: 'id-1', control: 'summary' });
+    expect(next.tasks[0]?.strickenControls).toEqual(['summary']);
+    // The other Task, and the rest of this one, are untouched.
+    expect(next.tasks[1]?.strickenControls).toEqual([]);
   });
 
   it('is a no-op, down to the state object, for a control that already resolved', () => {
@@ -1394,6 +1709,10 @@ describe('Punch all and Strike all (Story 2.5)', () => {
     expect(task?.suggestion?.priority.state).toBe('struck');
     expect(task?.suggestion?.summary.state).toBe('struck');
     expect(next.lastReview).toBeNull();
+    // Strike all shares `applySuggestionControl`'s own struck-set tracking
+    // with a single strike (Story 8.1, AC 4) — every control it struck is
+    // recorded on the Task, so a later refresh keeps all three struck.
+    expect(task?.strickenControls).toEqual(['tags', 'priority', 'summary']);
   });
 
   it('Strike all, none open: a no-op, down to the identical tasks array', () => {

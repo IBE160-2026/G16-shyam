@@ -262,6 +262,8 @@ function runRuleEnginePass(today: LocalDate): readonly DueDateFact[] {
       summary: null,
       completedAt: null,
       suggestion: null,
+      strickenControls: [],
+      textAtLastSuggestion: null,
     };
 
     const actualPlacement: string[] = [];
@@ -359,6 +361,8 @@ export async function runModelEnginePass(
       summary: null,
       completedAt: null,
       suggestion: null,
+      strickenControls: [],
+      textAtLastSuggestion: null,
     };
 
     const actualPlacement: string[] = [];

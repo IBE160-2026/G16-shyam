@@ -10,6 +10,36 @@ model-based Suggestion Engine behind one port. No backend.
 
 Course: IBE160 Programmering med KI, Høgskolen i Molde, høsten 2026. Author: Shyam Chandra K C.
 
+## Features overview
+
+- **Capture** — type one sentence and press Add. The Task is filed immediately; nothing waits on
+  a Suggestion (FR-8, capture latency under 100 ms).
+- **Suggestions, reviewed one field at a time** — the course panel proposes Tags, Priority, and a
+  Summary. Each of the three has its own Punch (accept), Edit, or Strike (reject) control, plus
+  Punch all / Strike all shortcuts and a one-step Undo beside whichever control you just acted on.
+  Nothing is applied until you act.
+- **Two Suggestion Engines behind one chip** — the Rule Engine (deterministic, no key, no network,
+  always on) and an optional Model Engine (your own Anthropic API key, Cloud Suggestions turned on).
+  The chip beside every Suggestion says which one produced it.
+- **Today** — three Smart Lists computed fresh on every render: Due this week, Need Attention, and
+  High priority, above the reference date and how many Tasks are on file.
+- **Lists** — one list per Tag, plus All tasks and Untagged, so every Task is reachable by its
+  category.
+- **Task detail** — every field (Task text, Due date, Tags, Priority, Summary, Notes, Project) is
+  readable and editable in one place, with Suggest again to re-run the Suggestion Engines and a
+  two-step Delete / Confirm delete.
+- **Legend** — a published key explaining every mark and colour the app uses, so nothing is
+  conveyed by colour alone.
+- **Archive** — completed Tasks move out of the ordinary lists automatically once they have been
+  completed for longer than a retention window you control in Settings.
+- **Settings** — save or clear your own API key, turn Cloud Suggestions on with an explicit
+  disclosure of what that sends and where, see the engine's status in plain language (including why
+  it might not be working), set the retention window, and install the app.
+- **Installable PWA, fully offline** — no backend, no account, and (for the Rule Engine path) no
+  network required at any point.
+- **Accessibility** — built to a WCAG 2.2 AA floor, checked with `axe-core` at both 360 px and
+  1280 px.
+
 ## Prerequisites
 
 - Node `^22.13.0 || ^24.0.0 || >=26.0.0` (the exact range in `package.json` `engines`).
@@ -44,6 +74,52 @@ npm run preview
 ```
 
 Either path reaches a running app with no API key, no account, and no network required.
+
+## User guide
+
+A step-by-step walk through the app, in the order a new user meets each surface.
+
+1. **First run.** The app opens on Today, with nothing on file and one instruction: type a Task
+   the way you would say it out loud.
+2. **Add a Task.** Type one sentence into the capture field and press ADD (ADD TASK on a wider
+   screen). The Task is filed at once — you do not wait for a Suggestion.
+3. **Review the Suggestion.** A course panel appears on the Task with three proposed values: Tags,
+   Priority, and a Summary, each behind its own numbered control and labelled with the engine that
+   produced it ("Rule Engine" or "Model Engine"). For each one you can:
+   - **Punch** it to accept the proposed value as-is.
+   - **Edit** it, change the value, then **Apply** (or **Cancel** to back out).
+   - **Strike** it to reject it; nothing is filed for that field.
+   - Use **Punch all** or **Strike all** below the three controls to apply the same act to
+     whichever controls are still open, if you don't need to decide each one separately.
+   - **Undo** appears beside a control right after you punch it or apply an edit, for one step back.
+4. **Browse Today.** Tasks are grouped automatically into three bands — Due this week, Need
+   Attention, and High priority — recomputed every time the screen renders, so they never drift out
+   of sync with your Tasks.
+5. **Open a Task.** Select any Task to see every field: Task text, Due date, Tags, Priority,
+   Summary, Notes, and Project. Edit any field directly; use CLEAR DATE to remove a due date (an
+   empty date field cannot otherwise mean "no date"). SUGGEST AGAIN re-runs the Suggestion Engines
+   on this Task. DELETE arms a two-step confirmation — press it again, now reading CONFIRM DELETE,
+   to actually remove the Task.
+6. **Browse Lists.** Every Tag has its own list; All tasks and Untagged cover everything else.
+7. **Complete a Task.** Tick the checkbox on its row. Unticking it un-completes the Task; nothing
+   else about the Task changes.
+8. **Check the legend.** Any long list ends with "WHAT THE INKS MEAN" — a plain-language key for
+   every mark and colour used anywhere in the app.
+9. **Archive.** A completed Task leaves the ordinary lists and appears in Archive once it has been
+   completed for longer than the retention window set in Settings (30 days by default).
+10. **Open Settings** to:
+    - Save your own Anthropic API Key, or clear it. The app never has its own key built in.
+    - Turn **Cloud Suggestions** on, after reading the disclosure that this sends your Task text to
+      the Anthropic API under your own key, and that the Rule Engine remains the fallback. Turning
+      it off stops all outbound requests immediately.
+    - See the engine's status in plain language — whether a key is stored, whether the Rule Engine
+      is serving, and, if the Model Engine has a persistent failure, which one (a rejected key, an
+      exhausted quota, or an organisation that forbids browser calls).
+    - Set how many days a completed Task stays in the ordinary lists before Archive.
+    - Install the app from this screen for offline use.
+11. **Install and use offline.** Once installed, the app opens and works fully offline — the Rule
+    Engine needs no network at all; the Model Engine, if enabled, naturally needs one only for the
+    calls it makes.
 
 ## API keys
 
@@ -318,11 +394,118 @@ capture is never gated on it. Meanwhile the code carries a **provisional 10-seco
 conservative of the two candidate values, marked provisional at the one constant that holds it. It is
 a placeholder, not a measurement, and nothing here claims otherwise.
 
-**The accuracy comparison has not been run yet.** The fixture and the evaluation harness are
-specified; the figures come from the first run, and we commit a written minimum per field alongside
-them, each with a justification, so that a weak first measurement cannot approve itself.
+**The accuracy comparison has been run and committed.** `npm run harness`, plus one real call per
+Fixture entry through the same adapter the app uses, produced the figures in
+[Measured engine comparison](#measured-engine-comparison) above, captured 2026-12-02 and fully
+broken down in [`.docs/results/engine-comparison.md`](.docs/results/engine-comparison.md). The Rule
+Engine's 100%-per-field result is held as a CI gate — `npm run harness` exits non-zero if it drops
+below that floor (`harness/run.ts`'s committed `FLOORS`). The Model Engine is measured on the same
+Fixture but is deliberately never floor-gated: FR-21 and Story 7.1 treat it as a diagnostic
+comparison, not a pass/fail bar, since the Fixture was built from the Rule Engine's own keyword
+tables and a lower Model Engine score there is expected, not a regression.
 
 ### Where the detail lives
 
 The full set of architectural decisions, each recording what it constrains and the divergence it
 prevents, is in [`ARCHITECTURE-SPINE.md`](.docs/planning-artifacts/architecture/architecture-To-Do-List-2026-11-18/ARCHITECTURE-SPINE.md).
+
+## Development process: Claude Code and BMad
+
+This project was planned and built with the BMad Method, a set of structured skills run through
+Claude Code (Claude Sonnet 5), with the course's author directing and deciding at every step.
+
+**Planning phase.** A product brief and a PRD (`bmad-prd`, 23 functional and 10 non-functional
+requirements) came first, then an architecture pass (`bmad-architecture`, 20 named decisions,
+AD-1 – AD-20) once requirements were settled, then UX (`bmad-ux`, `DESIGN.md` and `EXPERIENCE.md`),
+then the breakdown into epics and stories (`bmad-create-epics-and-stories`: 8 epics, 38 stories,
+each citing the requirement or decision it exists to satisfy). `bmad-sprint-planning` turned that
+into the tracked status file at
+[`.docs/implementation-artifacts/sprint-status.yaml`](.docs/implementation-artifacts/sprint-status.yaml).
+
+**Build phase.** Each story went through `bmad-build`'s standard flow — clarify intent, plan,
+implement, review, present — on its own `story/<epic>-<story>-<slug>` branch, merged to `main` only
+once done. Claude Code made the edits and ran the checks; the author reviewed and decided what
+merged. As of this writing, 173 of this repository's 268 commits carry a `Co-Authored-By: Claude
+Sonnet 5` trailer, which is how a commit by the AI pair is distinguished from one written by hand.
+
+**Mid-sprint correction.** When an assumption from planning turned out wrong once real code existed
+— for example, the architecture's placeholder model name not existing as a callable model (see
+[Provider and timeout](#provider-and-timeout-provisional) above) — `bmad-correct-course` recorded
+the change instead of silently patching it. Six such proposals are committed under
+[`.docs/planning-artifacts/`](.docs/planning-artifacts/) (`sprint-change-proposal-2026-11-25.md`
+through `sprint-change-proposal-2026-12-02.md`), each naming what changed and why.
+
+**Session logs.** Every work session is documented — task, plan, result, and open items — under
+[`.logs/shyam-chandra-k-c/`](.logs/shyam-chandra-k-c/) (59 session logs at the time of writing), with
+unresolved items tracked in that folder's `issues.md`. These logs are written in Norwegian and are
+not a graded deliverable; every grader-facing document, including this one, is English.
+
+## Quality assurance for AI-generated code
+
+AI-written code in this project is held to the same gate as any other change, and nothing here is a
+claim that the AI was trusted by default — every story's review is what caught the problems below.
+
+**The automated gate.** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs six checks on
+every push and pull request, with no secret and no network beyond the npm registry and a browser
+download: typecheck, lint (plus a custom scanner that forbids a raw hex colour outside the one
+token file), unit tests, the Rule Engine accuracy harness (a non-zero exit below its committed
+floor fails the build), the production build, and an end-to-end suite run twice — at 360 px and at
+1280 px — with an automated `axe-core` accessibility check. `main` is required to pass all six at
+every commit (SM-2).
+
+**Verified test results, run in this repository on 2026-12-03:**
+
+| Check | Command | Result |
+|---|---|---|
+| Typecheck | `npm run typecheck` | Clean, no errors |
+| Lint (ESLint + hex-colour scanner) | `npm run lint` | Clean, no errors |
+| Unit tests | `npm test` | **559 tests passed**, 24 test files |
+| Rule Engine accuracy harness | `npm run harness` | Rule Engine 100.0% on Tags, Priority, Due date, and Smart List placement |
+
+The end-to-end suite (225 Playwright test cases across 13 spec files, e.g.
+`tests/e2e/capture.spec.ts`, `tests/e2e/model-engine.spec.ts`, `tests/e2e/settings.spec.ts`) was not
+re-run for this edit — it needs a browser install and is already asserted on every push by the CI
+workflow linked above, which is the authoritative run.
+
+**Real examples of AI-generated code caught and fixed by review**, each traceable to a commit:
+
+- **A silently-wiped Undo slot.** `CoursePanel`'s Apply handler issued a second dispatch to
+  normalize a blank Summary edit to `null`. `store.tsx`'s `reduce()` clears the Undo slot at the
+  top of every action except `undo` itself, so that second dispatch quietly erased the Undo the
+  first dispatch had just set. Fixed by folding the normalization into the single reducer case that
+  sets it, so one control issues one dispatch like every other (commit `2f4399a`,
+  "fix: preserve the one-step Undo on a blank Summary edit").
+- **Story 1.7's three-layer review.** `bmad-build`'s review of the Delete-a-Task story found three
+  low-severity issues (a stale test-count claim in the spec, a dead test attribute, a console-silence
+  gap in one end-to-end test), fixed all three, deferred one pre-existing issue outside that story's
+  scope (no cross-tab sync exists anywhere in the app), and rejected eight other candidate findings
+  as non-issues — recorded in the session log and committed as `89b9d4e`.
+- **A dependency vulnerability, not application logic.** `npm audit` flagged a Windows
+  command-injection vulnerability (GHSA-ghv9-86vm-4v8m) in `cross-spawn`, a transitive dev
+  dependency of `eslint` and `workbox-build`. Patched as a lockfile-only bump to 7.1.2, with four
+  remaining moderate findings deliberately left open because clearing them needs a breaking
+  downgrade of `workbox-build` (commit `29fc518`).
+- **A planning assumption that didn't survive contact with the real API.** Architecture named
+  "Claude Haiku 5.5" as the Model Engine's provider; implementing Story 6.3 found that model does
+  not exist as a callable model, substituted the real `claude-haiku-4-5`, and the change went
+  through `bmad-correct-course` rather than being patched quietly (commit `6374b02`).
+
+**Mechanical enforcement, not just convention.** `src/core/` — the code the evaluation harness and
+the browser both run — is forbidden from touching `window`, `document`, `fetch`, `Date.now()`, and
+several other runtime globals (AD-1). This is checked by a dedicated unit test
+(`tests/unit/core-purity.test.ts`) and is intended to become a lint failure as Story 1.1's AC 5
+completes, so a violation is caught by a tool rather than relying on a reviewer noticing it.
+
+## Documentation and evidence
+
+| Document | What it is |
+|---|---|
+| [`prd.md`](.docs/planning-artifacts/prds/prd-To-Do-List-2026-10-31/prd.md) | The PRD — 23 functional and 10 non-functional requirements |
+| [`ARCHITECTURE-SPINE.md`](.docs/planning-artifacts/architecture/architecture-To-Do-List-2026-11-18/ARCHITECTURE-SPINE.md) | The architecture decisions, AD-1 – AD-20 |
+| [`DESIGN.md`](.docs/planning-artifacts/ux-designs/ux-To-Do-List-2026-11-16/DESIGN.md) | The visual design system |
+| [`EXPERIENCE.md`](.docs/planning-artifacts/ux-designs/ux-To-Do-List-2026-11-16/EXPERIENCE.md) | How the app behaves, state by state |
+| [`epics.md`](.docs/planning-artifacts/epics.md) | 8 epics, 38 stories, each with acceptance criteria and a traced requirement |
+| [`sprint-status.yaml`](.docs/implementation-artifacts/sprint-status.yaml) | Live status of every epic and story |
+| [`engine-comparison.md`](.docs/results/engine-comparison.md) | The full measured Rule Engine vs. Model Engine breakdown |
+| [`ci.yml`](.github/workflows/ci.yml) | The six-check CI gate `main` is held to at every commit |
+| [`.logs/shyam-chandra-k-c/`](.logs/shyam-chandra-k-c/) | Session-by-session development log (Norwegian, not a deliverable) |

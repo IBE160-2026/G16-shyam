@@ -75,6 +75,84 @@ npm run preview
 
 Either path reaches a running app with no API key, no account, and no network required.
 
+## Testing
+
+### Unit tests
+
+No extra setup beyond [Setup](#setup) — unit tests run against source directly, with no build step.
+
+```
+npm test
+```
+
+Runs the Vitest suite (`vitest run`). No API key or network is required.
+
+### End-to-end tests
+
+Required setup, once per machine or CI runner:
+
+```
+npx playwright install --with-deps chromium
+```
+
+End-to-end tests run against the **built** artifact (`vite preview`), not the dev server, so build
+first:
+
+```
+npm run build
+```
+
+Then run the suite:
+
+```
+npm run test:e2e
+```
+
+`playwright.config.ts` starts the two servers it needs itself (the built app on port 4173, the dev
+server on port 5174 for the one spec that targets it) and tears them down afterwards — no manual
+`npm run preview` or `npm run dev` beforehand. The suite runs each spec at both 360 px and 1280 px
+with an automated `axe-core` accessibility check, and needs no API key or network beyond the
+Playwright browser download above.
+
+### Lint and typecheck
+
+No extra setup beyond [Setup](#setup).
+
+```
+npm run typecheck
+```
+
+Runs `tsc --noEmit`.
+
+```
+npm run lint
+```
+
+Runs ESLint plus the project's raw-hex-colour scanner (`scripts/check-hex.mjs`).
+
+### Testing offline functionality
+
+The app is an installable PWA (`vite-plugin-pwa`, `registerType: 'autoUpdate'`); the service worker
+that makes it work offline is only generated on a production build, so this needs the built artifact,
+not `npm run dev`.
+
+1. Build and serve the production artifact:
+   ```
+   npm run build
+   npm run preview
+   ```
+2. Open the printed `http://localhost:4173` URL in a browser.
+3. Let the page finish loading at least once, so the service worker installs and precaches the app
+   shell. In Chrome DevTools, confirm this under **Application → Service Workers** (status
+   "activated and is running") or **Application → Cache Storage**.
+4. Simulate going offline: in DevTools, **Application → Service Workers → Offline** checkbox (or the
+   **Network** tab's "Offline" throttling option). Disconnecting the machine's own network works too.
+5. Reload the page. It should load fully with no network request reaching the server — the Rule
+   Engine path (capture, suggestions, Today, Lists, Task detail, Settings) keeps working entirely
+   offline, since it needs no network at any point. Only the optional Model Engine (Cloud
+   Suggestions, under your own API key) would need the network back.
+6. Turn the Offline checkbox back off (or reconnect) when done.
+
 ## User guide
 
 A step-by-step walk through the app, in the order a new user meets each surface.
